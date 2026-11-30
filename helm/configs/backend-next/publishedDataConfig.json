@@ -10,6 +10,7 @@
       {
         "type": "object",
         "setDateAvailable": true,
+        "requireRetrievableDatasets": true,
         "required": [
           "creators",
           "publisher",
