@@ -18,8 +18,9 @@ Cleanup:
     --clean selects every dataset with retrievable == true and archiveStatus ==
     datasetOnArchiveDisk (with -i, each one is confirmed after its info row is written).
     Once all datasets are processed, the selected directories are deleted recursively in a
-    single non-blocking Globus task (`globus delete -r --batch`). The task ID is printed to
-    stderr; check it with `globus task show TASK_ID` or `globus task wait TASK_ID`.
+    single non-blocking Globus task (`globus delete -r --batch`). The task ID is logged
+    (to stderr unless --log-file is given); check it with `globus task show TASK_ID` or
+    `globus task wait TASK_ID`.
     Nothing is deleted if the script is interrupted before then.
 
     Safeguards for unattended runs (e.g. a Kubernetes CronJob):
@@ -38,6 +39,7 @@ Cleanup:
 import argparse
 import csv
 import json
+import logging
 import os
 import re
 import subprocess
@@ -45,6 +47,30 @@ import sys
 from urllib.parse import quote
 
 import requests
+
+log = logging.getLogger("scicat_globus_cleaner")
+
+
+def setup_logging(log_file=None):
+    """Send log messages to stderr (default), stdout ('-') or a file (appended).
+
+    Logging to stdout keeps messages in order with the results table when both end up in
+    one stream, e.g. a Kubernetes pod log, which merges stdout and stderr only roughly."""
+    if log_file == "-":
+        handler = logging.StreamHandler(sys.stdout)
+    elif log_file:
+        handler = logging.FileHandler(log_file)
+    else:
+        handler = logging.StreamHandler(sys.stderr)
+    handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+
+
+def fail(msg):
+    "Log an error and exit with status 1"
+    log.error(msg)
+    sys.exit(1)
 
 
 def globus_ls(path, recursive=False):
@@ -248,6 +274,9 @@ def main():
                     help="output format (default: tsv)")
     ap.add_argument("-o", "--output", type=argparse.FileType("w"), default=sys.stdout,
                     help="write results to this file; '-' for stdout (default)")
+    ap.add_argument("--log-file", metavar="FILE",
+                    help="write log messages to this file (appended); '-' for stdout "
+                         "(default: stderr)")
     ap.add_argument("--clean", action="store_true",
                     help="delete Globus copies of datasets that are retrievable and on archive disk")
     ap.add_argument("-n", "--dry-run", action="store_true",
@@ -278,7 +307,10 @@ def main():
     if not args.token and not (args.username and args.password):
         ap.error("set --token/SCICAT_TOKEN, or --username and --password "
                  "(SCICAT_SERVICE_USER_USERNAME / SCICAT_SERVICE_USER_PASSWORD)")
-
+    try:
+        setup_logging(args.log_file)
+    except OSError as e:
+        ap.error(f"cannot open --log-file: {e}")
 
     if args.clean and not args.allow_concurrent:
         check_running_cleanups(args.dry_run)
@@ -287,7 +319,7 @@ def main():
         s = SciCatSession(args.scicat_url, args.token, args.username, args.password)
         check_scicat(s, args.scicat_url)
     except SciCatError as e:
-        sys.exit(f"Error: {e}")
+        fail(str(e))
 
     # Globus base directory, e.g. COLLECTION:/archive
     base = "{collection}:{path}".format(collection=args.collection, path=args.path.rstrip("/"))
@@ -322,10 +354,10 @@ def main():
         if out is not sys.stdout:
             out.close()
     if error:
-        msg = f"Error: {error}"
+        msg = str(error)
         if cleaner and cleaner.paths:
             msg += "\nAborted before submitting the delete task; nothing was deleted."
-        sys.exit(msg)
+        fail(msg)
     if cleaner:
         cleaner.submit(args.collection)
 
@@ -417,19 +449,19 @@ def check_running_cleanups(dry_run=False):
         res = subprocess.run(cmd, check=True, capture_output=True, text=True)
         tasks = json.loads(res.stdout).get("DATA", [])
     except subprocess.CalledProcessError as e:
-        sys.exit(f"Error: could not list Globus tasks: {e.stderr.strip()}")
+        fail(f"could not list Globus tasks: {e.stderr.strip()}")
     except ValueError as e:
-        sys.exit(f"Error: unexpected output from globus task list: {e}")
+        fail(f"unexpected output from globus task list: {e}")
     if not tasks:
         return
     desc = "\n".join(f"  {t['task_id']}  {t['status']}  {t.get('label')}" for t in tasks)
     if dry_run:
-        sys.stderr.write(f"Warning: earlier cleanup task(s) not finished; a real run would stop here:\n{desc}\n")
+        log.warning(f"earlier cleanup task(s) not finished; a real run would stop here:\n{desc}")
     elif any(t["status"] == "INACTIVE" for t in tasks):
-        sys.exit(f"Error: earlier cleanup task(s) are paused and need attention "
-                 f"(see `globus task pause-info TASK_ID`):\n{desc}")
+        fail(f"earlier cleanup task(s) are paused and need attention "
+             f"(see `globus task pause-info TASK_ID`):\n{desc}")
     else:
-        sys.stderr.write(f"Earlier cleanup task(s) still running; skipping this run:\n{desc}\n")
+        log.info(f"Earlier cleanup task(s) still running; skipping this run:\n{desc}")
         sys.exit(0)
 
 
@@ -466,7 +498,7 @@ def globus_delete(collection, paths, label, dry_run=False, notify=None, ignore_m
     batch = "".join(f"{p}\n" for p in paths)
     res = subprocess.run(cmd, check=True, capture_output=True, text=True, input=batch)
     if dry_run:
-        sys.stderr.write(res.stdout)
+        log.info(res.stdout.rstrip())
         return None
     return json.loads(res.stdout)["task_id"]
 
@@ -508,7 +540,7 @@ class Cleaner:
         "Submit the delete task. Returns the task ID, or None if nothing was submitted."
         n = len(self.paths)
         if not n:
-            sys.stderr.write("No datasets selected for deletion.\n")
+            log.info("No datasets selected for deletion.")
             return None
         summary = f"{n} dataset{'s' if n != 1 else ''} ({human_size(self.size)})"
         too_many = []
@@ -520,24 +552,23 @@ class Cleaner:
             msg = (f"Selected {summary}, {' and '.join(too_many)}. Nothing was deleted. "
                    "If this is expected, run again with a higher limit.")
             if self.dry_run:
-                sys.stderr.write(f"Warning: {msg}\n")
+                log.warning(msg)
             else:
-                sys.exit(f"Error: {msg}")
+                fail(msg)
         if self.interactive and not self.dry_run:
             if confirm(f"Submit one delete task for {summary}?") not in ("y", "a"):
-                sys.stderr.write("Nothing deleted.\n")
+                log.info("Nothing deleted.")
                 return None
         try:
             task_id = globus_delete(collection, self.paths, f"{CLEANUP_LABEL} of {n} datasets",
                                     self.dry_run, self.notify, self.ignore_missing)
         except subprocess.CalledProcessError as e:
-            sys.stderr.write(f"globus delete failed: {e.stderr.strip()}\n")
-            sys.exit(1)
+            fail(f"globus delete failed: {e.stderr.strip()}")
         if self.dry_run:
-            sys.stderr.write(f"Dry run: would delete {summary}.\n")
+            log.info(f"Dry run: would delete {summary}.")
         else:
-            sys.stderr.write(f"Submitted delete task {task_id} for {summary}.\n"
-                             f"Check with: globus task show {task_id}\n")
+            log.info(f"Submitted delete task {task_id} for {summary}. "
+                     f"Check with: globus task show {task_id}")
         return task_id
 
 

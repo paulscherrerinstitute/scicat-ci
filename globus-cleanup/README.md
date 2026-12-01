@@ -58,5 +58,7 @@ docker run -it --rm -v $PWD/.env:/app/.env -e SCICAT_BACKEND -e GLOBUS_COLLECTIO
   to be cleared once by hand with higher limits.
 - **No retries.** `backoffLimit: 0`; a failed run shows up as a failed Job.
 
-The dataset table goes to stdout and the Globus task ID to stderr; both appear in
-`kubectl logs`. Check the deletion with `globus task show <TASK_ID>`.
+The dataset table goes to stdout and log messages (including the Globus task ID) to
+stderr; both appear in `kubectl logs`. Kubernetes merges the two streams only roughly,
+so log lines can land between table rows; `--log-file -` sends them to stdout instead,
+in order. Check the deletion with `globus task show <TASK_ID>`.
