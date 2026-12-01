@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/paulscherrerinstitute/scicat-ci/globus-cleanup
-  tag: 354533ff36946a648279ebf91cae3d77522d7c9a
+  tag: 5656d172218f98d07cdc33e63022b718df7e4238
   pullPolicy: Always
 
 env:
@@ -52,4 +52,5 @@ run:
     - --dry-run                 # TODO: remove once the dry-run logs look right
     - --ignore-missing
     - --max-datasets=20        # Max number to clean
+    - --log-file=-             # Log to stdout, so log lines stay in order with the table
     #- --notify=failed,inactive
