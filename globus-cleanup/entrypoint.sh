@@ -12,5 +12,5 @@ export GLOBUS_CLI_CLIENT_ID=${GLOBUS_CLI_CLIENT_ID:-$GLOBUS_CLIENT_ID}
 export GLOBUS_CLI_CLIENT_SECRET=${GLOBUS_CLI_CLIENT_SECRET:-$GLOBUS_CLIENT_SECRET}
 
 # Start the cleanup script
-date -u +"%Y-%m-%dT%H:%M:%SZ  RUN: python scicat_globus_cleaner.py "$@""
+date -u +"%Y-%m-%dT%H:%M:%SZ"
 exec python scicat_globus_cleaner.py "$@"
