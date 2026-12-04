@@ -32,7 +32,7 @@ In detail:
    - by the `mark-expired` command (see [Commands](#commands)), with
      `deletionCode` `EXPIRED` and `retentionTime` `EXPIRED_RETENTION_TIME`,
      for the datasets whose `datasetlifecycle.archiveRetentionTime` has
-     passed.
+     passed and that are linked to a proposal.
 2. A RabbitMQ listener (Node-RED) picks up the job on creation, flags each
    dataset as `markedForDeletion`, then sets the job `finishedSuccessful`
    (or `finishedUnsuccessful` if some or all could not be flagged).
@@ -160,6 +160,10 @@ The same image runs two independent commands, each meant as its own cronjob:
   retention time has passed and that are not marked for deletion yet. It
   only submits the jobs: everything after is the same as for a job from the
   frontend or the API.
+
+  Only the datasets linked to a proposal (a non-empty `proposalIds`) are
+  marked. The others are left as they are, and get marked on a later run
+  once linked to a proposal.
 
 ## Notifications
 
