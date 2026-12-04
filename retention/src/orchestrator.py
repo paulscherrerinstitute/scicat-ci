@@ -64,6 +64,7 @@ class MarkExpiredOrchestrator:
     """
     Marks for deletion, with deletionCode EXPIRED, the datasets whose archive
     retention time has passed: one "markedForDeletion" job per owner group.
+    Only the datasets linked to a proposal.
 
     It only submits the jobs. What follows (flagging the datasets, the grace
     period, notifications, deletion) is the same as for any markedForDeletion

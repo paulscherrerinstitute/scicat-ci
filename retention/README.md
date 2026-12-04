@@ -27,12 +27,14 @@ In detail:
    datasets, `jobParams.deletionCode`: the reason and
    `jobParams.retentionTime`: the grace period (e.g. `3M`, a number and a
    unit among `Y`, `M`, `d`, restricted to the allowed values by the job
-   config) is created, either:
+   config) is created. Every dataset must be linked to exactly one proposal,
+   else the job config rejects the job. It is created either:
    - from the frontend or the API, when a user marks datasets, or
    - by the `mark-expired` command (see [Commands](#commands)), with
      `deletionCode` `EXPIRED` and `retentionTime` `EXPIRED_RETENTION_TIME`,
      for the datasets whose `datasetlifecycle.archiveRetentionTime` has
-     passed.
+     passed and that are linked to exactly one proposal (the others are
+     skipped).
 2. A RabbitMQ listener (Node-RED) picks up the job on creation, flags each
    dataset as `markedForDeletion`, then sets the job `finishedSuccessful`
    (or `finishedUnsuccessful` if some or all could not be flagged).
@@ -160,6 +162,13 @@ The same image runs two independent commands, each meant as its own cronjob:
   retention time has passed and that are not marked for deletion yet. It
   only submits the jobs: everything after is the same as for a job from the
   frontend or the API.
+
+  Only the datasets linked to exactly one proposal are marked, i.e. whose
+  `proposalIds` has one entry, neither null nor empty. The job config rejects
+  a `markedForDeletion` job, from any client, if one of its datasets does not
+  meet this. The others are left as they are: the ones without a proposal get
+  marked on a later run once linked to one, the ones with several are not
+  supported yet.
 
 ## Notifications
 

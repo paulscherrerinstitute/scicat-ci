@@ -9,6 +9,7 @@ Commands:
                   "revertMarkForDeletion" jobs (default)
     mark-expired  submits "markedForDeletion" jobs, with deletionCode EXPIRED,
                   for the datasets whose archive retention time has passed
+                  and that are linked to a proposal
 
 Usage:
     python main.py [retention|mark-expired]
