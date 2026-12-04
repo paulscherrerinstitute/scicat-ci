@@ -123,7 +123,7 @@
                 # A list, rendered comma-separated
                 to: "{{{job.jobResultObject.contactEmails}}}"
                 subject: |-
-                  [SciCat {{{ env.DEPLOYMENT_ENV }}}] {{#if job.jobParams.reverted}}Deletion cancelled{{else if job.jobParams.expired}}Retention period expired{{else}}Datasets scheduled for deletion{{/if}} ({{job.jobParams.ownerGroup}}{{#if job.jobParams.deletionCode}}, {{job.jobParams.deletionCode}}{{/if}})
+                  [SciCat {{{ env.DEPLOYMENT_ENV }}}] {{#if job.jobParams.reverted}}Deletion cancelled{{else if job.jobParams.expired}}Datasets being deleted{{else}}Datasets scheduled for deletion{{/if}} ({{job.jobParams.ownerGroup}}{{#if job.jobParams.deletionCode}}, {{job.jobParams.deletionCode}}{{/if}})
                 bodyTemplateFile: email-templates/notification-template.html
             - actions:
               - actionType: log
