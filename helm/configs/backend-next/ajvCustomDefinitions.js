@@ -33,113 +33,86 @@ keywords = [
       return true;
     },
   },
+  {
+    keyword: 'syncDatasetsMetadata',
+    type: 'object',
+    schema: false,
+    modifying: true,
+    async: true,
+    validate: async function (data) {
+      const pids = this.publishedData.datasetPids;
+      const datasets = await this.datasetsService.findAll({
+        where: { pid: { $in: pids } },
+        limits: { limit: pids.length },
+      });
+
+      if (!data.creators?.length) {
+        data.creators = mergeCreators(datasets);
+      }
+      if (!data.subjects?.length) {
+        data.subjects = Array.from(
+          new Set(datasets.flatMap((ds) => ds.keywords ?? [])),
+        ).map((k) => ({ subject: k, lang: 'en' }));
+      }
+      data.sizes = [
+        datasets.reduce((acc, ds) => acc + (ds.size ?? 0), 0).toString(),
+      ];
+
+      const datasetUrl = `${process.env['SCICAT_FRONTEND_URL']}/datasets/`;
+      data.relatedItems = [
+        ...(data.relatedItems ?? []).filter(
+          (item) =>
+            !item.relatedItemIdentifier?.relatedItemIdentifier?.startsWith(
+              datasetUrl,
+            ),
+        ),
+        ...pids.map((pid) => ({
+          relatedItemType: 'Other',
+          relationType: 'References',
+          relatedItemIdentifier: {
+            relatedItemIdentifierType: 'URL',
+            relatedItemIdentifier: `${datasetUrl}${encodeURIComponent(pid)}`,
+          },
+        })),
+      ];
+      return true;
+    },
+  },
 ];
 
-async function mergeKeywords(ctx) {
-  const datasets = await ctx.datasetsService.findAll({
-    where: {
-      $or: ctx.publishedData.datasetPids.map((p) => ({
-        pid: p,
-      })),
-    },
-  });
-
-  return () => {
-    if (!datasets) return;
-
-    return Array.from(new Set(datasets.flatMap((ds) => ds.keywords))).map(
-      (k) => ({
-        subject: k,
-        lang: 'en',
-      }),
-    );
-  };
-}
-
-async function mergeCreators(ctx) {
-  const datasets = await ctx.datasetsService.findAll({
-    where: {
-      $or: ctx.publishedData.datasetPids.map((p) => ({
-        pid: p,
-      })),
-    },
-  });
-
-  return () => {
-    if (!datasets) return;
-
-    return Array.from(
-      new Set(datasets.flatMap((ds) => {
-        const owner = ds.owner;
+function mergeCreators(datasets) {
+  return Array.from(
+    new Set(
+      datasets.flatMap((ds) => {
+        const owner = ds.owner ?? '';
         const commaSplit = owner.split(',');
-        return commaSplit.length > 1 ? commaSplit: owner.split(';');
-      })),
-    ).flatMap((creator) => {
-      const split = creator.split(' ');
-      if (split.length < 2) {
-        return [];
-      }
-      const givenName = split[0];
-      const familyName = split.at(-1);
+        return commaSplit.length > 1 ? commaSplit : owner.split(';');
+      }),
+    ),
+  ).flatMap((creator) => {
+    const split = creator.trim().split(' ');
+    if (split.length < 2) {
+      return [];
+    }
+    const givenName = split[0];
+    const familyName = split.at(-1);
 
-      return {
-        name: `${familyName}, ${givenName}`,
-        givenName: givenName,
-        familyName: familyName,
-        affiliation: [
-          {
-            name: 'Paul Scherrer Institute',
-            schemeUri: 'https://ror.org',
-            affiliationIdentifier: 'https://ror.org/03eh3y714',
-            affiliationIdentifierScheme: 'ROR',
-          },
-        ],
-      };
-    });
-  };
-}
-
-async function computeTotalSize(ctx) {
-  const datasets = await ctx.datasetsService.findAll({
-    where: {
-      $or: ctx.publishedData.datasetPids.map((p) => ({
-        pid: p,
-      })),
-    },
-  });
-
-  return () => {
-    if (!datasets) return;
-
-    return [datasets.reduce((acc, ds) => acc + (ds.size ?? 0), 0).toString()];
-  };
-}
-
-async function datasetLinks(ctx) {
-  const relatedIdentifiers = ctx.publishedData.datasetPids.map((pid) => {
     return {
-      relatedItemType: 'Other',
-      relationType: 'References',
-      relatedItemIdentifier: {
-        relatedItemIdentifierType: 'URL',
-        relatedItemIdentifier: `${process.env['SCICAT_FRONTEND_URL']}/datasets/${encodeURIComponent(pid)}`,
-      },
+      name: `${familyName}, ${givenName}`,
+      givenName: givenName,
+      familyName: familyName,
+      affiliation: [
+        {
+          name: 'Paul Scherrer Institute',
+          schemeUri: 'https://ror.org',
+          affiliationIdentifier: 'https://ror.org/03eh3y714',
+          affiliationIdentifierScheme: 'ROR',
+        },
+      ],
     };
   });
-
-  return () => {
-    return relatedIdentifiers;
-  };
 }
-
-const dynamicDefaults = new Map([
-  ['mergeKeywords', mergeKeywords],
-  ['mergeCreators', mergeCreators],
-  ['computeTotalSize', computeTotalSize],
-  ['datasetLinks', datasetLinks],
-]);
 
 module.exports = {
   keywords,
-  dynamicDefaults,
 };
