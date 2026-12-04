@@ -539,6 +539,8 @@ class ExpiredDatasetsRepository:
         # ones, which keep their record and archiveRetentionTime. Like the
         # job config's psiStorage check, only PSI storage, empty or unset
         # (null also matches a missing field), else the job is rejected.
+        # Only datasets linked to a proposal (non-empty proposalIds). The v3
+        # endpoint passes $exists to MongoDB as is.
         return {
             "where": {
                 "isPublished": False,
@@ -548,6 +550,7 @@ class ExpiredDatasetsRepository:
                     "nin": [ARCHIVE_STATUS_MARKED_FOR_DELETION]
                 },
                 "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
+                "proposalIds.0": {"$exists": True},
             },
             "fields": _DATASET_V3_FIELDS,
         }
