@@ -856,6 +856,7 @@ class TestExpiredDatasetsRepository:
             "datasetlifecycle.archiveRetentionTime": {"lte": now.isoformat()},
             "datasetlifecycle.archiveStatusMessage": {"nin": ["markedForDeletion"]},
             "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
+            "proposalIds.0": {"$exists": True},
         }
         assert {"pid", "ownerGroup"} <= set(filter_["fields"])
         skips = [
