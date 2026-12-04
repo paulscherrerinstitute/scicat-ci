@@ -174,7 +174,8 @@ datasets concerned. Node-RED updates the job with the group's
 - **Datasets scheduled for deletion**, with the expiry date and the deletion
   code: at every check-in of a `markedForDeletion` job before its grace
   period has elapsed, for the datasets it still handles (see
-  [Datasets of a job](#datasets-of-a-job)).
+  [Datasets of a job](#datasets-of-a-job)). If the datasets have proposals,
+  it also tells the reader to contact their PI to keep them.
 - **Retention period expired** (`jobParams.expired`): at the check-in at
   which its grace period has elapsed, for the datasets it still handles, the
   same ones as the `delete` job.
@@ -182,6 +183,17 @@ datasets concerned. Node-RED updates the job with the group's
   `revertMarkForDeletion` job, at the first run after Node-RED is done with
   it, for the job's datasets actually restored (no longer marked). Its
   datasets that could not be restored are kept, but not reported here.
+
+The **scheduled for deletion** and **retention period expired**
+notifications also list the proposals the group's datasets are linked to
+(`jobParams.proposals`, from their `proposalIds`), with their title and the
+PI's name (not their email address; the PI is not a recipient either).
+Datasets marked by `mark-expired` always have a proposal; others may have
+none, and then no list is shown. Proposals that can't be looked up (the
+lookup fails, or a proposal isn't found) are still listed, by proposalId
+only. The `SCICAT_USERNAME` account must be able to read every proposal
+(e.g. be in the backend's proposals admin groups): the ones it can't read
+are listed without title and PI, and logged as not found.
 
 Also:
 

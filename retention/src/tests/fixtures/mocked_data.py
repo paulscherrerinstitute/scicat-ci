@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
@@ -40,13 +41,40 @@ class FixturesJobs:
         )
 
     @staticmethod
-    def datasets(owner_group_by_pid):
+    def datasets(owner_group_by_pid, proposal_ids_by_pid=None):
+        """Datasets of the given owner groups, linked to the proposals in `proposal_ids_by_pid` (none by default)."""
         return [
-            Mock(pid=pid, owner_group=owner_group)
+            Mock(
+                pid=pid,
+                owner_group=owner_group,
+                proposal_ids=(proposal_ids_by_pid or {}).get(pid, []),
+            )
             for pid, owner_group in owner_group_by_pid.items()
         ]
 
     @staticmethod
-    def dataset_pages(*owner_group_by_pid_pages):
+    def dataset_pages(*owner_group_by_pid_pages, proposal_ids_by_pid=None):
         """Successive find_all responses: each given page, then an empty one."""
-        return [FixturesJobs.datasets(page) for page in owner_group_by_pid_pages] + [[]]
+        return [
+            FixturesJobs.datasets(page, proposal_ids_by_pid)
+            for page in owner_group_by_pid_pages
+        ] + [[]]
+
+    @staticmethod
+    def proposal(proposal_id, title=None, first=None, last=None, email=None):
+        """A raw v3 proposal, with only the given fields."""
+        fields = {
+            "title": title,
+            "pi_firstname": first,
+            "pi_lastname": last,
+            "pi_email": email,
+        }
+        return {
+            "proposalId": proposal_id,
+            **{k: v for k, v in fields.items() if v is not None},
+        }
+
+    @staticmethod
+    def proposals_response(*proposals):
+        """A raw proposals find_all response."""
+        return Mock(status=200, data=json.dumps(list(proposals)).encode())

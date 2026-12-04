@@ -5,7 +5,14 @@ from os import environ
 
 from dateutil.relativedelta import relativedelta
 from dotenv import load_dotenv
-from scicat_sdk_py import AuthApi, Configuration, DatasetsApi, DatasetsV4Api, JobsApi
+from scicat_sdk_py import (
+    AuthApi,
+    Configuration,
+    DatasetsApi,
+    DatasetsV4Api,
+    JobsApi,
+    ProposalsApi,
+)
 
 from utils import log
 
@@ -91,6 +98,11 @@ _DATASET_V3_FIELDS = [
     "updatedAt",
 ]
 
+# Proposal ids per proposals query, to keep the request URL short
+PROPOSALS_PER_QUERY = 100
+PROPOSALS_PAGE_LIMIT = 100
+PROPOSALS_MAX_ITERATIONS = 1000
+
 
 _STILL_MARKED = {
     "datasetlifecycle.archiveStatusMessage": ARCHIVE_STATUS_MARKED_FOR_DELETION
@@ -100,11 +112,23 @@ _NOT_MARKED = {
 }
 
 
-def _paginate(find_all, filter_, page_limit, max_iterations, description):
+def _paginate(
+    find_all,
+    filter_,
+    page_limit,
+    max_iterations,
+    description,
+    filter_param="filter",
+    order=None,
+):
     """Yields pages from `find_all`, walking `limits.skip` until a page is empty."""
-    filter_ = {**filter_, "limits": {"skip": 0, "limit": page_limit}}
+    limits = {"skip": 0, "limit": page_limit}
+    if order:
+        # A stable order, so that rows don't move between pages
+        limits["order"] = order
+    filter_ = {**filter_, "limits": limits}
     for _ in range(max_iterations):
-        batch = find_all(filter=json.dumps(filter_))
+        batch = find_all(**{filter_param: json.dumps(filter_)})
         if not batch:
             return
         yield batch
@@ -112,13 +136,15 @@ def _paginate(find_all, filter_, page_limit, max_iterations, description):
     raise RuntimeError(f"Exceeded maximum pages while fetching {description}")
 
 
-def _pids_by_owner_group(pids, where=None):
-    """Returns {ownerGroup: [pid, ...]} for the given dataset pids matching `where`."""
+def _datasets_by_owner_group(pids, where=None, with_proposal_ids=False):
+    """Returns {ownerGroup: [dataset, ...]} for the given dataset pids matching `where`."""
+    # The v4 output has the dataset's full proposalIds
+    fields = ["pid", "ownerGroup", *(["proposalIds"] if with_proposal_ids else [])]
     batches = _paginate(
         DatasetsV4Api().datasets_v4_controller_find_all_v4,
         {
             "where": {"pid": {"$in": pids}, **(where or {})},
-            "fields": ["pid", "ownerGroup"],
+            "fields": fields,
         },
         DATASETS_PAGE_LIMIT,
         DATASETS_MAX_ITERATIONS,
@@ -127,8 +153,8 @@ def _pids_by_owner_group(pids, where=None):
     by_group = defaultdict(list)
     for batch in batches:
         for dataset in batch:
-            by_group[dataset.owner_group].append(dataset.pid)
-    missing = set(pids) - {pid for group in by_group.values() for pid in group}
+            by_group[dataset.owner_group].append(dataset)
+    missing = set(pids) - {d.pid for group in by_group.values() for d in group}
     if missing:
         log.warning(
             f"Datasets not found or not matching, not notified: {sorted(missing)}"
@@ -136,24 +162,94 @@ def _pids_by_owner_group(pids, where=None):
     return dict(by_group)
 
 
-def _submit_notifications(job_id, pids, job_params, where=None):
-    """Submits one notification job per owner group of the given datasets matching `where`, returning how many."""
-    pids_by_group = _pids_by_owner_group(pids, where)
-    for owner_group, group_pids in pids_by_group.items():
+def _proposal_params(proposal):
+    """Returns the notification entry of the raw `proposal`: proposalId, and title and piName if known."""
+
+    def text(key):
+        value = proposal.get(key)
+        return value.strip() if isinstance(value, str) else ""
+
+    params = {"proposalId": proposal["proposalId"]}
+    if text("title"):
+        params["title"] = text("title")
+    names = [text(key) for key in ("pi_firstname", "pi_lastname") if text(key)]
+    if names:
+        params["piName"] = " ".join(names)
+    return params
+
+
+def _proposals_by_owner_group(job_id, datasets_by_group):
+    """Returns {ownerGroup: [proposal entry, ...]} of the proposals the given datasets are linked to, by proposalId."""
+    ids_by_group = {
+        owner_group: sorted({p for d in datasets for p in d.proposal_ids or []})
+        for owner_group, datasets in datasets_by_group.items()
+    }
+    all_ids = sorted({p for ids in ids_by_group.values() for p in ids})
+    if not all_ids:
+        return {}
+    # Proposals that can't be looked up are still listed, by proposalId only:
+    # the email shows the PI steps whenever a group has proposals
+    try:
+        proposals = ProposalsRepository().proposals_by_id(all_ids)
+    except Exception as e:
+        log.warning(
+            f"Job {job_id} lists the proposals without title and PI, their lookup failed: {e}"
+        )
+        proposals = None
+    by_group = {}
+    for owner_group, ids in ids_by_group.items():
+        if proposals is not None:
+            missing = [p for p in ids if p not in proposals]
+            if missing:
+                log.warning(
+                    f"Job {job_id}: proposals of {owner_group} not found: {missing}"
+                )
+        entries = [
+            (
+                _proposal_params(proposals[p])
+                if proposals and p in proposals
+                else {"proposalId": p}
+            )
+            for p in ids
+        ]
+        if entries:
+            by_group[owner_group] = entries
+    return by_group
+
+
+def _submit_notifications(job_id, pids, job_params, where=None, with_proposals=False):
+    """
+    Submits one notification job per owner group of the given datasets
+    matching `where`, returning how many. With `with_proposals`, a group's
+    job also lists the proposals its datasets are linked to (jobParams
+    proposals), with their PI.
+    """
+    datasets_by_group = _datasets_by_owner_group(
+        pids, where, with_proposal_ids=with_proposals
+    )
+    proposals = (
+        _proposals_by_owner_group(job_id, datasets_by_group) if with_proposals else {}
+    )
+    for owner_group, datasets in datasets_by_group.items():
         JobsApi().jobs_controller_create_v3(
             {
                 "type": JOB_TYPE_NOTIFICATION,
-                "datasetList": [{"pid": pid, "files": []} for pid in group_pids],
+                "datasetList": [{"pid": d.pid, "files": []} for d in datasets],
                 "jobParams": {
                     "ownerGroup": owner_group,
+                    **(
+                        {"proposals": proposals[owner_group]}
+                        if owner_group in proposals
+                        else {}
+                    ),
                     **job_params,
                 },
             }
         )
         log.info(
-            f"Job {job_id} notified {owner_group} about {len(group_pids)} dataset(s)"
+            f"Job {job_id} notified {owner_group} about {len(datasets)} dataset(s)"
         )
-    return len(pids_by_group)
+    return len(datasets_by_group)
 
 
 class SciCatAuth:
@@ -283,6 +379,7 @@ class MarkedForDeletionJob:
                 PARAM_DELETION_CODE: self.deletion_code,
             },
             where=_STILL_MARKED,
+            with_proposals=True,
         )
 
     def _still_marked_pids(self, pids):
@@ -523,6 +620,50 @@ class RevertMarkForDeletionJobsRepository:
         for batch in batches:
             for job in batch:
                 yield RevertMarkForDeletionJob(job)
+
+
+def _find_raw_proposals(filters):
+    """Returns the v3 proposals matching `filters`, as raw dicts."""
+    # Raw JSON rather than the SDK models, which require fields (e.g. type,
+    # parentProposalId) that older proposals lack: one of them would fail
+    # the whole page.
+    response = ProposalsApi().proposals_controller_find_all_v3_without_preload_content(
+        filters=filters
+    )
+    if response.status != 200:
+        raise RuntimeError(f"Proposals lookup failed with HTTP {response.status}")
+    return json.loads(response.data)
+
+
+class ProposalsRepository:
+    """Fetches SciCat proposals."""
+
+    def proposals_by_id(self, proposal_ids):
+        """Returns {proposalId: raw proposal} of the given proposal ids that exist and are readable."""
+        proposal_ids = sorted(set(proposal_ids))
+        by_id = {}
+        for start in range(0, len(proposal_ids), PROPOSALS_PER_QUERY):
+            # The v3 proposals endpoint takes MongoDB operators as is, and
+            # ignores fields without include, so whole proposals are returned.
+            batches = _paginate(
+                _find_raw_proposals,
+                {
+                    "where": {
+                        "proposalId": {
+                            "$in": proposal_ids[start : start + PROPOSALS_PER_QUERY]
+                        }
+                    }
+                },
+                PROPOSALS_PAGE_LIMIT,
+                PROPOSALS_MAX_ITERATIONS,
+                "proposals",
+                filter_param="filters",
+                order="proposalId:asc",
+            )
+            for batch in batches:
+                for proposal in batch:
+                    by_id[proposal["proposalId"]] = proposal
+        return by_id
 
 
 class ExpiredDatasetsRepository:
