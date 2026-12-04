@@ -139,13 +139,14 @@ class TestMarkExpiredOrchestrator:
     )
     @patch("orchestrator.SciCatAuth.authenticate", autospec=True)
     def test_orchestrate_marks_every_group_and_continues_on_error(
-        self, mock_authenticate, _, mock_submit, mock_log
+        self, mock_authenticate, mock_expired, mock_submit, mock_log
     ):
         mock_submit.side_effect = [None, Exception("boom"), None]
 
         self.orchestrator.orchestrate()
 
         mock_authenticate.assert_called_once()
+        mock_expired.assert_called_once_with(ANY, ANY, None)
         assert mock_submit.call_args_list == [
             call("group1", ["pid1"], "3M"),
             call("group2", ["pid2"], "3M"),
@@ -161,4 +162,38 @@ class TestMarkExpiredOrchestrator:
             else:
                 os.environ["EXPIRED_RETENTION_TIME"] = value
             with pytest.raises((KeyError, ValueError)):
+                orchestrator.MarkExpiredOrchestrator()
+
+    @patch("orchestrator.log")
+    @patch("orchestrator.submit_expired_marked_for_deletion", autospec=True)
+    @patch(
+        "orchestrator.ExpiredDatasetsRepository.expired_pids_by_owner_group",
+        autospec=True,
+        return_value={"group1": ["pid1", "pid2"], "group2": ["pid3"]},
+    )
+    @patch("orchestrator.SciCatAuth.authenticate", autospec=True)
+    def test_orchestrate_passes_the_cap_and_logs_the_count(
+        self, _, mock_expired, __, mock_log
+    ):
+        with patch.dict(os.environ, {"EXPIRED_MAX_DATASETS": "3"}):
+            orchestrator.MarkExpiredOrchestrator().orchestrate()
+
+        mock_expired.assert_called_once_with(ANY, ANY, 3)
+        mock_log.info.assert_any_call(
+            "Submitted the marking of 3 expired dataset(s) of 2 owner group(s), "
+            "0 group(s) failed"
+        )
+
+    @pytest.mark.parametrize("value", ["", None])
+    def test_no_cap_when_max_datasets_unset_or_empty(self, value):
+        with patch.dict(os.environ):
+            os.environ.pop("EXPIRED_MAX_DATASETS", None)
+            if value is not None:
+                os.environ["EXPIRED_MAX_DATASETS"] = value
+            assert orchestrator.MarkExpiredOrchestrator().max_datasets is None
+
+    @pytest.mark.parametrize("value", ["0", "-5", "ten", "2.5"])
+    def test_requires_a_valid_max_datasets(self, value):
+        with patch.dict(os.environ, {"EXPIRED_MAX_DATASETS": value}):
+            with pytest.raises(ValueError, match="EXPIRED_MAX_DATASETS"):
                 orchestrator.MarkExpiredOrchestrator()

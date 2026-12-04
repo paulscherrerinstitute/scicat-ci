@@ -32,7 +32,8 @@ In detail:
    - by the `mark-expired` command (see [Commands](#commands)), with
      `deletionCode` `EXPIRED` and `retentionTime` `EXPIRED_RETENTION_TIME`,
      for the datasets whose `datasetlifecycle.archiveRetentionTime` has
-     passed and that are linked to a proposal.
+     passed and that are linked to a proposal, at most
+     `EXPIRED_MAX_DATASETS` per run, the oldest first.
 2. A RabbitMQ listener (Node-RED) picks up the job on creation, flags each
    dataset as `markedForDeletion`, then sets the job `finishedSuccessful`
    (or `finishedUnsuccessful` if some or all could not be flagged).
@@ -165,6 +166,20 @@ The same image runs two independent commands, each meant as its own cronjob:
   marked. The others are left as they are, and get marked on a later run
   once linked to a proposal.
 
+  With `EXPIRED_MAX_DATASETS` set, a run marks at most that many datasets,
+  those with the oldest `datasetlifecycle.archiveRetentionTime` first
+  (among datasets with the same retention time, which ones make the cut is
+  arbitrary). The rest are marked by the next runs, since datasets already
+  marked are skipped: a backlog, e.g. on the first run, rolls out over
+  several (daily) runs instead of emailing every owner group, and flooding
+  the admins with replies, on the same day. A group cut by the cap gets its
+  remaining datasets in a new job on a later run, so it receives the emails
+  of each of these jobs separately. Datasets that can't be marked (their
+  job is rejected, or Node-RED doesn't flag them) stay the oldest and take
+  their slots again on every run: if the run keeps logging the same failed
+  groups, fix them or raise the cap. The run logs how many datasets it
+  submitted, how many groups failed, and whether the cap was reached.
+
 ## Notifications
 
 Every notification is a `notification` job, one per owner group of the
@@ -243,6 +258,10 @@ Variables to be supplied for docker run:
 - EXPIRED_RETENTION_TIME (`mark-expired` only): grace period of the datasets
   marked by `mark-expired`, e.g. `3M`, one of the values allowed by the job
   config
+- EXPIRED_MAX_DATASETS (`mark-expired` only, optional): maximum number of
+  datasets marked per run, the oldest archive retention time first, a
+  positive integer; unset or empty: no cap (see [Commands](#commands)). Add
+  `-e "EXPIRED_MAX_DATASETS=<n>"` to the command below to set it
 
 ```bash
 IMAGE_NAME=<IMAGE_NAME>

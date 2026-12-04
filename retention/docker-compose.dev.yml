@@ -8,6 +8,8 @@ services:
             SCICAT_USERNAME: retentionChecker
             SCICAT_PASSWORD: A_SCICAT_PASSWORD
             EXPIRED_RETENTION_TIME: 3M
+            # Optional: at most this many datasets marked per mark-expired run
+            # EXPIRED_MAX_DATASETS: 100
         volumes:
             - .:/usr/src/retention
         # infinite loop to keep the container running
