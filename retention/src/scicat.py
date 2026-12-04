@@ -1,6 +1,7 @@
 import json
 import re
 from collections import defaultdict
+from datetime import timezone
 from os import environ
 
 from dateutil.relativedelta import relativedelta
@@ -350,6 +351,11 @@ class MarkedForDeletionJob:
             **{self._retention_unit: self.retention_amount}
         )
 
+    @property
+    def expiry_day(self):
+        """The UTC day of expiry_date, e.g. "2027-03-04", as the emails show it."""
+        return self.expiry_date.astimezone(timezone.utc).date().isoformat()
+
     def _reverted_pids(self):
         """Returns the job's dataset pids listed by a revertMarkForDeletion job created after it."""
         own_pids = set(self.dataset_pids)
@@ -374,7 +380,8 @@ class MarkedForDeletionJob:
             pids,
             {
                 "markedForDeletionJobId": self.id,
-                "expiryDate": self.expiry_date.isoformat(),
+                # A plain date (e.g. 2027-03-04): the email shows it as is
+                "expiryDate": self.expiry_day,
                 "expired": expired,
                 PARAM_DELETION_CODE: self.deletion_code,
             },

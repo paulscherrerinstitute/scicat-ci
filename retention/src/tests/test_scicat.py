@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY, Mock, call, patch
 
 import pytest
@@ -131,6 +132,16 @@ class TestMarkedForDeletionJob:
         job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job(retention_time="1Y"))
         assert job.expiry_date == FixturesJobs.creation_time + relativedelta(years=1)
 
+    def test_expiry_day_is_the_utc_day(self):
+        # 00:30 at UTC+1 is still the previous day in UTC
+        creation_time = datetime(
+            2026, 5, 24, 0, 30, tzinfo=timezone(timedelta(hours=1))
+        )
+        job = scicat.MarkedForDeletionJob(
+            FixturesJobs.raw_job(creation_time=creation_time)
+        )
+        assert job.expiry_day == "2026-08-23"
+
     @staticmethod
     def _notification(owner_group, pids, expired, proposals=None):
         return {
@@ -140,9 +151,9 @@ class TestMarkedForDeletionJob:
                 "ownerGroup": owner_group,
                 **({"proposals": proposals} if proposals else {}),
                 "markedForDeletionJobId": FixturesJobs.job_id,
-                "expiryDate": (
-                    FixturesJobs.creation_time + relativedelta(months=3)
-                ).isoformat(),
+                "expiryDate": (FixturesJobs.creation_time + relativedelta(months=3))
+                .date()
+                .isoformat(),
                 "expired": expired,
                 "deletionCode": "EXPIRED",
             },

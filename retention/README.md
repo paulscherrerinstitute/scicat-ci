@@ -177,7 +177,7 @@ datasets concerned. Node-RED updates the job with the group's
   [Datasets of a job](#datasets-of-a-job)). If the datasets have proposals,
   it also tells the reader to contact their PI to keep them, otherwise to
   reply to the email.
-- **Retention period expired** (`jobParams.expired`): at the check-in at
+- **Datasets being deleted** (`jobParams.expired`): at the check-in at
   which its grace period has elapsed, for the datasets it still handles, the
   same ones as the `delete` job.
 - **Deletion cancelled** (`jobParams.reverted`): once per
@@ -185,7 +185,7 @@ datasets concerned. Node-RED updates the job with the group's
   it, for the job's datasets actually restored (no longer marked). Its
   datasets that could not be restored are kept, but not reported here.
 
-The **scheduled for deletion** and **retention period expired**
+The **scheduled for deletion** and **being deleted**
 notifications also list the proposals the group's datasets are linked to
 (`jobParams.proposals`, from their `proposalIds`), with their title and the
 PI's name (not their email address; the PI is not a recipient either).
