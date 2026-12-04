@@ -1051,6 +1051,104 @@ class TestExpiredDatasetsRepository:
         ]
         assert skips == [0, 2, 4]
 
+    @patch(
+        "scicat.DatasetsApi.datasets_controller_find_all_v3",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages({"pid1": "group1"}),
+    )
+    def test_expired_pids_without_cap_is_unordered(self, mock_find_datasets):
+        scicat.ExpiredDatasetsRepository().expired_pids_by_owner_group(
+            FixturesJobs.creation_time
+        )
+
+        _, kwargs = mock_find_datasets.call_args_list[0]
+        filter_ = json.loads(kwargs["filter"])
+        assert "order" not in filter_["limits"]
+        assert "datasetlifecycle.archiveRetentionTime" not in filter_["fields"]
+
+    @patch(
+        "scicat.DatasetsApi.datasets_controller_find_all_v3",
+        autospec=True,
+    )
+    def test_expired_pids_without_cap_returns_all(self, mock_find_datasets):
+        mock_find_datasets.side_effect = FixturesJobs.dataset_pages(
+            {"pid1": "group1", "pid2": "group2"},
+            {"pid3": "group1", "pid4": "group2"},
+            {"pid5": "group1"},
+        )
+        repository = scicat.ExpiredDatasetsRepository()
+        repository.page_limit = 2
+
+        assert repository.expired_pids_by_owner_group(FixturesJobs.creation_time) == {
+            "group1": ["pid1", "pid3", "pid5"],
+            "group2": ["pid2", "pid4"],
+        }
+        assert mock_find_datasets.call_count == 4
+
+    @patch("scicat.log")
+    @patch(
+        "scicat.DatasetsApi.datasets_controller_find_all_v3",
+        autospec=True,
+    )
+    def test_expired_pids_cap_is_one_ordered_request(
+        self, mock_find_datasets, mock_log
+    ):
+        # The server returns the oldest first; the cap may cut a group
+        mock_find_datasets.return_value = FixturesJobs.datasets(
+            {"pid1": "group1", "pid2": "group2", "pid3": "group1"}
+        )
+
+        assert scicat.ExpiredDatasetsRepository().expired_pids_by_owner_group(
+            FixturesJobs.creation_time, max_datasets=3
+        ) == {"group1": ["pid1", "pid3"], "group2": ["pid2"]}
+        mock_find_datasets.assert_called_once()
+        _, kwargs = mock_find_datasets.call_args
+        filter_ = json.loads(kwargs["filter"])
+        assert filter_["limits"] == {
+            "skip": 0,
+            "limit": 3,
+            "order": "datasetlifecycle.archiveRetentionTime:asc",
+        }
+        # Projected before sorting: the sort field must be kept
+        assert "datasetlifecycle.archiveRetentionTime" in filter_["fields"]
+        assert filter_["where"]["proposalIds.0"] == {"$exists": True}
+        mock_log.info.assert_any_call(
+            "Cap of 3 expired dataset(s) reached, any others are left for later runs"
+        )
+
+    @patch("scicat.log")
+    @patch(
+        "scicat.DatasetsApi.datasets_controller_find_all_v3",
+        autospec=True,
+        return_value=FixturesJobs.datasets({"pid1": "group1"}),
+    )
+    def test_expired_pids_under_the_cap_returns_all(self, _, mock_log):
+        assert scicat.ExpiredDatasetsRepository().expired_pids_by_owner_group(
+            FixturesJobs.creation_time, max_datasets=3
+        ) == {"group1": ["pid1"]}
+        assert not any("Cap of" in str(c) for c in mock_log.info.call_args_list)
+
+
+class TestMaxDatasetsFromEnv:
+
+    @pytest.mark.parametrize("value", [None, "", "  "])
+    def test_unset_or_empty_is_no_cap(self, value):
+        with patch.dict(os.environ):
+            os.environ.pop("CAP", None)
+            if value is not None:
+                os.environ["CAP"] = value
+            assert scicat.max_datasets_from_env("CAP") is None
+
+    def test_positive_integer(self):
+        with patch.dict(os.environ, {"CAP": "50"}):
+            assert scicat.max_datasets_from_env("CAP") == 50
+
+    @pytest.mark.parametrize("value", ["0", "-1", "abc", "1.5", "1e3"])
+    def test_rejects_non_positive_integers(self, value):
+        with patch.dict(os.environ, {"CAP": value}):
+            with pytest.raises(ValueError, match="CAP"):
+                scicat.max_datasets_from_env("CAP")
+
 
 class TestSubmitExpiredMarkedForDeletion:
 
