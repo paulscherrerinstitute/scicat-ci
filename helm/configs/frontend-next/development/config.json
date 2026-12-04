@@ -33,6 +33,17 @@
     },
     "supportEmail": "scicat-help@lists.psi.ch",
     "jobsEnabled": true,
+    "datasetStatusBanner": {
+        "enabled": true,
+        "rules": [
+            {
+                "field": "datasetlifecycle.archiveStatusMessage",
+                "value": "markedForDeletion",
+                "message": "This dataset is marked for deletion and will be deleted at the end of its grace period unless the deletion is reverted.",
+                "code": "WARN"
+            }
+        ]
+    },
     "jsonMetadataEnabled": true,
     "landingPage": "oaipmh.development.psi.ch/detail/",
     "lbBaseURL": "https://scicat.development.psi.ch",
