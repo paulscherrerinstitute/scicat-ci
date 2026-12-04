@@ -23,13 +23,15 @@ Job parameters:
   proposalId, and title and piName if known. The PI is only named in the
   email, not a recipient
 
-Dataset columns: the "Proposal" column, in every notification, lists the
-dataset's proposalIds ("none" without one), so that a PI selects only the
-datasets of their own proposal: a PI can't revert a dataset without a
-proposal, or with any proposal that isn't theirs (admins can always
-revert). It is read when the
-email is sent, while the proposals list was set when the job was created,
-so they can differ if a dataset's proposalIds changed in between
+Dataset columns: the "Facility / beamline" column is the dataset's
+creationLocation (at PSI e.g. /PSI/SLS/TOMCAT), as set at ingestion, so it
+may not always be accurate ("unknown" without one). The "Proposal" column,
+in every notification, lists the dataset's proposalIds ("none" without
+one), so that a PI selects only the datasets of their own proposal: a PI
+can't revert a dataset without a proposal, or with any proposal that
+isn't theirs (admins can always revert). It is read when the email is
+sent, while the proposals list was set when the job was created, so they
+can differ if a dataset's proposalIds changed in between
 --}}
 <html>
 
@@ -174,6 +176,7 @@ so they can differ if a dataset's proposalIds changed in between
       <tr style="background-color:lightblue">
           <th>PID</th>
           <th>Name</th>
+          <th>Facility / beamline</th>
           <th>Proposal</th>
           <th>Source Folder</th>
           <th>Size</th>
@@ -182,6 +185,7 @@ so they can differ if a dataset's proposalIds changed in between
       <tr>
           <td><a href="{{@root.env.SCICAT_FRONTEND_URL}}/datasets/{{urlencode pid}}">{{pid}}</a></td>
           <td>{{datasetName}}</td>
+          <td>{{#if creationLocation}}{{creationLocation}}{{else}}unknown{{/if}}</td>
           <td>{{#each proposalIds}}{{this}}{{#unless @last}}, {{/unless}}{{else}}none{{/each}}</td>
           <td>{{sourceFolder}}</td>
           <td>{{formatUnit size "B" }}</td>
