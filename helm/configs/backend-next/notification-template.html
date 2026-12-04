@@ -11,6 +11,10 @@ Job parameters:
 - expired: whether the retention period has already expired
 - deletionCode: optional reason of the deletion, from the markedForDeletion job
 - reverted: whether the datasets are no longer marked for deletion
+- proposals: optional proposals the datasets are linked to, set for
+  datasets scheduled for deletion and expired (not reverted). Each has
+  proposalId, and title and piName if known. The PI is only named in the
+  email, not a recipient
 --}}
 <html>
 
@@ -111,6 +115,26 @@ Job parameters:
     {{/if}}
     ({{job.jobParams.deletionCode}})</p>
   {{/if}}
+
+  {{#unless job.jobParams.reverted }}
+    {{#if job.jobParams.proposals }}
+    <p>These datasets belong to the following proposal(s):</p>
+    <ul>
+      {{#each job.jobParams.proposals}}
+      <li><b>{{proposalId}}</b>{{#if title}}: {{title}}{{/if}}
+        {{#if piName}}(principal investigator: {{piName}}){{/if}}</li>
+      {{/each}}
+    </ul>
+    {{/if}}
+  {{/unless}}
+
+  {{!-- Only while the deletion can still be reverted --}}
+  {{#unless (or job.jobParams.reverted job.jobParams.expired) }}
+    {{#if job.jobParams.proposals }}
+    <p>To keep them, contact the principal investigator of their proposal,
+    who can revert the deletion.</p>
+    {{/if}}
+  {{/unless}}
 
   {{#if datasets}}
     <table id="dataset-details">
