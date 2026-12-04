@@ -39,7 +39,7 @@
             {
                 "field": "datasetlifecycle.archiveStatusMessage",
                 "value": "markedForDeletion",
-                "message": "This dataset is marked for deletion and will be deleted at the end of its grace period unless the deletion is reverted.",
+                "message": "This dataset is marked for deletion and will be deleted at the end of its grace period unless the deletion is reverted. To keep it, contact the principal investigator of its proposal, who can revert the deletion.",
                 "code": "WARN"
             }
         ]
@@ -452,7 +452,6 @@
                 "baseUrl": "#apiBaseUrl",
                 "username": "#user.username",
                 "userEmail": "#user.email",
-                "accessGroups": "#user.accessGroups",
                 "datasetList": "#DatasetsPidEmptyFilesMap",
                 "archiveViewMode": "#currentArchViewMode",
                 "lifecycles": "#DatasetsField[datasetlifecycle]",
@@ -460,11 +459,11 @@
             },
             "dialog": {
                 "title": "Really revert the deletion?",
-                "description": "The selected datasets will no longer be deleted, their retention time is extended by 1 year.",
+                "description": "The selected datasets will no longer be deleted, their retention time is extended by 1 year. Only the principal investigator of their proposals, or an admin, can revert the deletion. If you aren't the principal investigator of every selected dataset, or one of them has no proposal, the whole request fails.",
                 "fields": []
             },
             "payload": "{\"jobParams\": {\"username\": \"{{ @username }}\", \"retentionExtension\": \"1Y\"}, \"emailJobInitiator\": \"{{ @userEmail }}\", \"datasetList\": {{ @datasetList }}, \"type\": \"revertMarkForDeletion\"}",
-            "hidden": "!(#userIsAdmin || (@accessGroups ?? []).includes('retentionManager')) || ![undefined, '#currentArchViewMode', 'retrievable'].includes(@archiveViewMode)",
+            "hidden": "![undefined, '#currentArchViewMode', 'retrievable'].includes(@archiveViewMode)",
             "enabled": "@lifecycles.length > 0 && @lifecycles.every(l => l?.archiveStatusMessage === 'markedForDeletion' && l?.retrievable === true) && @published.every(p => p !== true)"
         }
     ]
