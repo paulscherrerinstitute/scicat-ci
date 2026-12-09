@@ -35,7 +35,7 @@ volumeMounts:
     subPath: .env
 
 cronjob:
-  schedule: "17 2 * * *"          # daily at 02:17
+  schedule: "17 * * * *"          # hourly at :17
   suspend: true
   restartPolicy: Never
   concurrencyPolicy: Forbid
@@ -49,7 +49,6 @@ securityContext:
 run:
   args:
     - --clean
-    - --dry-run                 # TODO: remove once the dry-run logs look right
     - --ignore-missing
     - --max-datasets=20        # Max number to clean
     - --log-file=-             # Log to stdout, so log lines stay in order with the table
