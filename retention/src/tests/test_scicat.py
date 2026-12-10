@@ -132,12 +132,13 @@ class TestMarkedForDeletionJob:
         assert job.expiry_date == FixturesJobs.creation_time + relativedelta(years=1)
 
     @staticmethod
-    def _notification(owner_group, pids, expired):
+    def _notification(owner_group, pids, expired, proposals=None):
         return {
             "type": "notification",
             "datasetList": [{"pid": pid, "files": []} for pid in pids],
             "jobParams": {
                 "ownerGroup": owner_group,
+                **({"proposals": proposals} if proposals else {}),
                 "markedForDeletionJobId": FixturesJobs.job_id,
                 "expiryDate": (
                     FixturesJobs.creation_time + relativedelta(months=3)
@@ -198,7 +199,7 @@ class TestMarkedForDeletionJob:
                 "pid": {"$in": ["pid1", "pid2"]},
                 "datasetlifecycle.archiveStatusMessage": "markedForDeletion",
             },
-            "fields": ["pid", "ownerGroup"],
+            "fields": ["pid", "ownerGroup", "proposalIds"],
             "limits": {"skip": 0, "limit": 100},
         }
         assert mock_create.call_args_list == [
@@ -216,6 +217,117 @@ class TestMarkedForDeletionJob:
             },
         )
 
+    @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
+    @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
+    @patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+        autospec=True,
+        side_effect=[
+            FixturesJobs.proposals_response(
+                FixturesJobs.proposal(
+                    "p1", " Beamtime ", "Ada", "Lovelace", " ada@psi.ch "
+                ),
+                FixturesJobs.proposal("p2"),
+            ),
+            FixturesJobs.proposals_response(),
+        ],
+    )
+    @patch(
+        "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages(
+            {"pid1": "group1", "pid2": "group1", "pid3": "group2"},
+            proposal_ids_by_pid={"pid1": ["p2", "p1"], "pid2": ["p1"], "pid3": ["p3"]},
+        ),
+    )
+    def test_advance_not_expired_lists_the_proposals(
+        self, _, mock_find_proposals, mock_update, mock_create
+    ):
+        job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
+        job.advance(FixturesJobs.creation_time)
+        # One lookup for all the groups; p3 does not exist
+        _, kwargs = mock_find_proposals.call_args_list[0]
+        assert json.loads(kwargs["filters"]) == {
+            "where": {"proposalId": {"$in": ["p1", "p2", "p3"]}},
+            "limits": {"skip": 0, "limit": 100, "order": "proposalId:asc"},
+        }
+        assert mock_create.call_args_list == [
+            call(
+                ANY,
+                self._notification(
+                    "group1",
+                    ["pid1", "pid2"],
+                    expired=False,
+                    proposals=[
+                        {
+                            "proposalId": "p1",
+                            "title": "Beamtime",
+                            "piName": "Ada Lovelace",
+                        },
+                        {"proposalId": "p2"},
+                    ],
+                ),
+            ),
+            # p3 not found: listed by id only
+            call(
+                ANY,
+                self._notification(
+                    "group2",
+                    ["pid3"],
+                    expired=False,
+                    proposals=[{"proposalId": "p3"}],
+                ),
+            ),
+        ]
+
+    @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
+    @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
+    @patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+        autospec=True,
+        side_effect=RuntimeError("down"),
+    )
+    @patch(
+        "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages(
+            {"pid1": "group1"}, proposal_ids_by_pid={"pid1": ["p1"]}
+        ),
+    )
+    def test_advance_lists_proposal_ids_if_lookup_fails(
+        self, _, __, mock_update, mock_create
+    ):
+        job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
+        job.advance(FixturesJobs.creation_time)
+        mock_create.assert_called_once_with(
+            ANY,
+            self._notification(
+                "group1", ["pid1"], expired=False, proposals=[{"proposalId": "p1"}]
+            ),
+        )
+        mock_update.assert_called_once()
+
+    @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
+    @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
+    @patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+        autospec=True,
+    )
+    @patch(
+        "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages({"pid1": "group1"}),
+    )
+    def test_advance_without_proposal_ids_no_lookup(
+        self, _, mock_find_proposals, mock_update, mock_create
+    ):
+        job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
+        job.advance(FixturesJobs.creation_time)
+        mock_find_proposals.assert_not_called()
+        mock_create.assert_called_once_with(
+            ANY, self._notification("group1", ["pid1"], expired=False)
+        )
+
     @staticmethod
     def _delete(pids):
         return {
@@ -231,15 +343,41 @@ class TestMarkedForDeletionJob:
     @patch(
         "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
         autospec=True,
-        side_effect=FixturesJobs.dataset_pages({"pid1": "group1", "pid2": "group1"})
+        side_effect=FixturesJobs.dataset_pages(
+            {"pid1": "group1", "pid2": "group1"},
+            proposal_ids_by_pid={"pid1": ["p1"], "pid2": ["p1"]},
+        )
         + FixturesJobs.dataset_pages({"pid1": "group1", "pid2": "group1"}),
     )
     def test_advance_expires(self, mock_find_datasets, mock_update, mock_create):
         job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
         now = FixturesJobs.creation_time + relativedelta(months=3)
-        job.advance(now)
+        with patch(
+            "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+            autospec=True,
+            side_effect=[
+                FixturesJobs.proposals_response(FixturesJobs.proposal("p1")),
+                FixturesJobs.proposals_response(),
+            ],
+        ):
+            job.advance(now)
+        # The expired notification also lists the proposals
+        _, kwargs = mock_find_datasets.call_args_list[0]
+        assert json.loads(kwargs["filter"])["fields"] == [
+            "pid",
+            "ownerGroup",
+            "proposalIds",
+        ]
         assert mock_create.call_args_list == [
-            call(ANY, self._notification("group1", ["pid1", "pid2"], expired=True)),
+            call(
+                ANY,
+                self._notification(
+                    "group1",
+                    ["pid1", "pid2"],
+                    expired=True,
+                    proposals=[{"proposalId": "p1"}],
+                ),
+            ),
             call(ANY, self._delete(["pid1", "pid2"])),
         ]
         _, kwargs = mock_find_datasets.call_args_list[2]
@@ -828,6 +966,43 @@ class TestRevertMarkForDeletionJobsRepository:
             "fields": ["id", "datasetList", "jobResultObject"],
             "limits": {"skip": 0, "limit": 100},
         }
+
+
+class TestProposalsRepository:
+
+    @patch("scicat.PROPOSALS_PER_QUERY", 2)
+    @patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+        autospec=True,
+        side_effect=[
+            FixturesJobs.proposals_response(FixturesJobs.proposal("p1")),
+            FixturesJobs.proposals_response(),
+            FixturesJobs.proposals_response(FixturesJobs.proposal("p3")),
+            FixturesJobs.proposals_response(),
+        ],
+    )
+    def test_proposals_by_id_in_chunks(self, mock_find_proposals):
+        proposals = scicat.ProposalsRepository().proposals_by_id(
+            ["p3", "p1", "p2", "p1"]
+        )
+        assert set(proposals) == {"p1", "p3"}
+        ids = [
+            json.loads(kwargs["filters"])["where"]["proposalId"]["$in"]
+            for _, kwargs in mock_find_proposals.call_args_list
+        ]
+        assert ids == [["p1", "p2"], ["p1", "p2"], ["p3"], ["p3"]]
+
+
+class TestFindRawProposals:
+
+    @patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3_without_preload_content",
+        autospec=True,
+        return_value=Mock(status=403, data=b"{}"),
+    )
+    def test_raises_on_http_error(self, _):
+        with pytest.raises(RuntimeError):
+            scicat._find_raw_proposals("{}")
 
 
 class TestExpiredDatasetsRepository:
