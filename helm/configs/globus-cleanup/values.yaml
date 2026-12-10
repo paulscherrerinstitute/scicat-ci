@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/paulscherrerinstitute/scicat-ci/globus-cleanup
-  tag: 5656d172218f98d07cdc33e63022b718df7e4238
+  tag: 9e8e48b6b0746fe686efb8823fa6864e68eb2591
   pullPolicy: Always
 
 env:
