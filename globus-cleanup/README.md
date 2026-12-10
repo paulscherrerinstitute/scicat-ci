@@ -41,11 +41,11 @@ python scicat_globus_cleaner.py --clean -i     # confirm each deletion
 docker build -t globus-cleanup .
 
 # Takes required variariables from the shell
-docker run -it --rm --env-file passthrough.env globus-cleaner
+docker run -it --rm --env-file passthrough.env globus-cleanup
 
 # Or, you can mount /app/.env inside the container
 pass development/scicat/globus_proxy/env > globus_proxy.env
-docker run -it --rm -v $PWD/.env:/app/.env -e SCICAT_BACKEND -e GLOBUS_COLLECTION globus-cleaner
+docker run -it --rm -v $PWD/.env:/app/.env -e SCICAT_BACKEND -e GLOBUS_COLLECTION globus-cleanup
 ```
 
 ## Safeguards
