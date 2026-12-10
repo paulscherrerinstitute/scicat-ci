@@ -1,11 +1,11 @@
 replicaCount: 2
 
-# Nobody publishes this commit, it is on the fast_pub branch. The tag is the source
-# commit the hook builds.
+# The tag is a source commit. If ghcr lacks it, the development hook builds it and
+# pushes it to image.repository; qa and production pull that image.
 image:
   repository: ghcr.io/paulscherrerinstitute/scicat-ci/backend-next
   # latest [master](https://github.com/SciCatProject/backend/commits/master/) branch
-  tag: 61fba70f7170f8330199bfd9efccdb81a2455968
+  tag: 84e595ff329a4ae023bbd7828e42c3f847dcd2e4
   pullPolicy: Always
 
 service:
