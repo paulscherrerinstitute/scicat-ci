@@ -68,6 +68,16 @@ def _parse_retention(retention_time):
     return int(match[1]), _RELATIVEDELTA_KWARG_BY_UNIT[match[2]]
 
 
+def max_datasets_from_env(name):
+    """Reads an optional cap from the env variable `name`: None if unset or empty, else a positive integer, raising if not."""
+    value = environ.get(name, "").strip()
+    if not value:
+        return None
+    if not re.fullmatch(r"\d+", value) or int(value) <= 0:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return int(value)
+
+
 def retention_time_from_env(name):
     """Reads a grace period, e.g. "3M", from the env variable `name`, raising if malformed."""
     retention_time = environ[name]
@@ -673,6 +683,9 @@ class ProposalsRepository:
         return by_id
 
 
+_ARCHIVE_RETENTION_TIME = "datasetlifecycle.archiveRetentionTime"
+
+
 class ExpiredDatasetsRepository:
     """Fetches retrievable (archived, not deleted) datasets whose archiveRetentionTime has passed and are not marked for deletion yet."""
 
@@ -703,9 +716,28 @@ class ExpiredDatasetsRepository:
             "fields": _DATASET_V3_FIELDS,
         }
 
-    def expired_pids_by_owner_group(self, now):
-        """Returns {ownerGroup: [pid, ...]} of the datasets expired at `now`."""
+    def expired_pids_by_owner_group(self, now, max_datasets=None):
+        """
+        Returns {ownerGroup: [pid, ...]} of the datasets expired at `now`: all
+        of them, or with `max_datasets` only that many, the oldest
+        archiveRetentionTime first.
+
+        A group cut by the cap keeps its other datasets unmarked: they are
+        returned by a later call, since marked datasets are excluded.
+        """
         log.info("Fetching datasets whose archive retention time has passed")
+        datasets = (
+            self._all_expired(now)
+            if max_datasets is None
+            else self._oldest_expired(now, max_datasets)
+        )
+        by_group = defaultdict(list)
+        for dataset in datasets:
+            by_group[dataset.owner_group].append(dataset.pid)
+        return dict(by_group)
+
+    def _all_expired(self, now):
+        """Returns every dataset expired at `now`, unordered."""
         batches = _paginate(
             DatasetsApi().datasets_controller_find_all_v3,
             self._expired_filter(now),
@@ -715,11 +747,31 @@ class ExpiredDatasetsRepository:
         )
         # Collect every page before any job is created: marking changes the
         # datasets' archiveStatusMessage, which would shift later pages.
-        by_group = defaultdict(list)
-        for batch in batches:
-            for dataset in batch:
-                by_group[dataset.owner_group].append(dataset.pid)
-        return dict(by_group)
+        return [dataset for batch in batches for dataset in batch]
+
+    def _oldest_expired(self, now, max_datasets):
+        """Returns the `max_datasets` datasets expired at `now` with the oldest archiveRetentionTime."""
+        filter_ = self._expired_filter(now)
+        # One request, no paging: with skip/limit, rows tied on the order
+        # could repeat or be skipped between pages. The v3 endpoint projects
+        # before sorting, so the sort field must be in the projection, else
+        # the order is ignored. It takes a single order field: among datasets
+        # with the same retention time, the cut is arbitrary.
+        filter_["fields"] = [*filter_["fields"], _ARCHIVE_RETENTION_TIME]
+        filter_["limits"] = {
+            "skip": 0,
+            "limit": max_datasets,
+            "order": f"{_ARCHIVE_RETENTION_TIME}:asc",
+        }
+        datasets = DatasetsApi().datasets_controller_find_all_v3(
+            filter=json.dumps(filter_)
+        )
+        if len(datasets) >= max_datasets:
+            log.info(
+                f"Cap of {max_datasets} expired dataset(s) reached, "
+                "any others are left for later runs"
+            )
+        return datasets
 
 
 def submit_expired_marked_for_deletion(owner_group, pids, retention_time):
