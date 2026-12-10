@@ -14,8 +14,11 @@ Env variables:
 
 Job parameters:
 - ownerGroup: owner group of the datasets
-- expiryDate: date at which the retention period expires
-- expired: whether the retention period has already expired
+- expiryDate: date at which the grace period of the markedForDeletion job
+  ends, e.g. 2027-03-04 (UTC). The datasets are deleted at the first
+  check-in of the cronjob on or after it
+- expired: whether the grace period has ended: the delete job is submitted
+  along with this email, so the deletion can no longer be reverted
 - deletionCode: optional reason of the deletion, from the markedForDeletion job
 - reverted: whether the datasets are no longer marked for deletion
 - proposals: optional proposals the datasets are linked to, set for
@@ -105,19 +108,19 @@ can differ if a dataset's proposalIds changed in between
     <h2>Your datasets are no longer scheduled for deletion</h2>
 
     <div>
-      <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b> are no longer marked for deletion and will be kept.</p>
+      <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b>, stored in the PSI data archive, are no longer marked for deletion and will be kept.</p>
     </div>
   {{else if job.jobParams.expired }}
-    <h2>The retention period of your datasets has expired</h2>
+    <h2>Your datasets are being deleted</h2>
 
     <div>
-      <p>The retention period of the following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b> expired on {{job.jobParams.expiryDate}}.</p>
+      <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b>, stored in the PSI data archive, were marked for deletion and their grace period ended on {{job.jobParams.expiryDate}}. They are now being permanently deleted.</p>
     </div>
   {{else}}
     <h2>Your datasets are scheduled for deletion</h2>
 
     <div>
-      <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b> have been marked for deletion. Their retention period expires on {{job.jobParams.expiryDate}}.</p>
+      <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b>, stored in the PSI data archive, have been marked for deletion. They will be permanently deleted on or after {{job.jobParams.expiryDate}}, unless the deletion is reverted.</p>
     </div>
   {{/if}}
 
