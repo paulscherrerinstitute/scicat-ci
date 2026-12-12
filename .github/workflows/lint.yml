@@ -53,7 +53,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Lint workflows
-        uses: reviewdog/action-actionlint@ae857e78c1b42b3d0a49637181b09d3d56d402b4 # v1.84.1
+        uses: reviewdog/action-actionlint@21b0d2b49e827194ccb5d015624c00b5a84c093b # v1.85.0
         with:
           reporter: github-pr-review
           # the older workflows are not actionlint-clean
@@ -87,7 +87,7 @@ jobs:
             > "$RUNNER_TEMP/placeholder-secrets.json"
 
       - name: Render state
-        uses: helmfile/helmfile-action@614b4cd063ada10b87f668f6ffd35485bce0cac5 # v2.4.8
+        uses: helmfile/helmfile-action@62818df621e4726e3da06c567b40c55138e93281 # v2.4.9
         with:
           helmfile-args: >-
             --file helm/configs/${{ matrix.component }}/helmfile.yaml.gotmpl
