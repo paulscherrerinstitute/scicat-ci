@@ -5,7 +5,7 @@ replicaCount: 2
 image:
   repository: ghcr.io/paulscherrerinstitute/scicat-ci/backend-next
   # latest [master](https://github.com/SciCatProject/backend/commits/master/) branch
-  tag: 61fba70f7170f8330199bfd9efccdb81a2455968
+  tag: 34a69573f0685785ae0d5d9997500c6b8fb9465b
   pullPolicy: Always
 
 service:

@@ -3,12 +3,9 @@
     "allOf": [
       {
         "dynamicDefaults": {
-          "creators": "mergeCreators",
-          "publicationYear": "currentYear",
-          "subjects": "mergeKeywords",
-          "sizes": "computeTotalSize",
-          "relatedItems": "datasetLinks"
-        }
+          "publicationYear": "currentYear"
+        },
+        "syncDatasetsMetadata": true
       },
       {
         "type": "object",
