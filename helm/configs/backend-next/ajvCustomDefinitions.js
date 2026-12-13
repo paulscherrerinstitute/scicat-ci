@@ -45,6 +45,7 @@ keywords = [
         where: { pid: { $in: pids } },
         limits: { limit: pids.length },
       });
+      this.datasets = datasets;
 
       if (!data.creators?.length) {
         data.creators = mergeCreators(datasets);
@@ -76,6 +77,25 @@ keywords = [
         })),
       ];
       return true;
+    },
+  },
+  {
+    keyword: 'requireRetrievableDatasets',
+    schema: false,
+    errors: true,
+    validate: function requireRetrievableDatasets() {
+      requireRetrievableDatasets.errors = this.publishedData.datasetPids
+        .filter(
+          (pid) =>
+            !this.datasets?.find((ds) => ds.pid === pid)?.datasetlifecycle
+              ?.retrievable,
+        )
+        .map((pid) => ({
+          keyword: 'requireRetrievableDatasets',
+          message: `dataset '${pid}' is not retrievable`,
+          params: { pid },
+        }));
+      return requireRetrievableDatasets.errors.length === 0;
     },
   },
 ];
