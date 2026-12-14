@@ -422,6 +422,39 @@
             "payload": "{\"jobParams\": {\"username\": \"{{ @username }}\", \"option\": \"{{ @dialog.retrieveDestination }}\", \"destinationPath\": \"/archive/retrieve\"}, \"emailJobInitiator\": \"{{ @userEmail }}\", \"datasetList\": {{ @datasetList }}, \"type\": \"retrieve\"}",
             "hidden": "![undefined, '#currentArchViewMode', 'retrievable'].includes(@archiveViewMode)",
             "enabled": "@totalPackedSize > 0"
+        },
+        {
+            "id": "e66cecab-f3f8-4400-91f4-273f44dc2be8",
+            "description": "Revert the deletion of datasets marked for deletion and extend their retention time by 1 year via the Jobs API.",
+            "order": 3,
+            "label": "Revert deletion",
+            "mat_icon": "restore_from_trash",
+            "type": "dialog",
+            "onSuccess": "xhr",
+            "method": "POST",
+            "url": "{{ @baseUrl }}/api/v3/jobs",
+            "authorization": [],
+            "headers": {
+                "Authorization": "#tokenBearer"
+            },
+            "variables": {
+                "baseUrl": "#apiBaseUrl",
+                "username": "#user.username",
+                "userEmail": "#user.email",
+                "accessGroups": "#user.accessGroups",
+                "datasetList": "#DatasetsPidEmptyFilesMap",
+                "archiveViewMode": "#currentArchViewMode",
+                "lifecycles": "#DatasetsField[datasetlifecycle]",
+                "published": "#DatasetsField[isPublished]"
+            },
+            "dialog": {
+                "title": "Really revert the deletion?",
+                "description": "The selected datasets will no longer be deleted, their retention time is extended by 1 year.",
+                "fields": []
+            },
+            "payload": "{\"jobParams\": {\"username\": \"{{ @username }}\", \"retentionExtension\": \"1Y\"}, \"emailJobInitiator\": \"{{ @userEmail }}\", \"datasetList\": {{ @datasetList }}, \"type\": \"revertMarkForDeletion\"}",
+            "hidden": "!(#userIsAdmin || (@accessGroups ?? []).includes('retentionManager')) || ![undefined, '#currentArchViewMode', 'retrievable'].includes(@archiveViewMode)",
+            "enabled": "@lifecycles.length > 0 && @lifecycles.every(l => l?.archiveStatusMessage === 'markedForDeletion' && l?.retrievable === true) && @published.every(p => p !== true)"
         }
     ]
 }
