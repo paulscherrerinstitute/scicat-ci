@@ -934,7 +934,7 @@ class TestExpiredDatasetsRepository:
         repository = scicat.ExpiredDatasetsRepository()
         repository.page_limit = 2
 
-        assert repository.expired_pids_by_owner_group(now) == {
+        assert repository.expired_pids_by_owner_group(now, 10) == {
             "group1": ["pid1", "pid3"],
             "group2": ["pid2"],
         }
@@ -948,12 +948,55 @@ class TestExpiredDatasetsRepository:
             "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
             "proposalIds": {"$size": 1, "nin": [None, ""]},
         }
-        assert {"pid", "ownerGroup"} <= set(filter_["fields"])
+        sort = filter_["limits"]["sort"]
+        assert list(sort.items()) == [
+            ("datasetlifecycle.archiveRetentionTime", "asc"),
+            ("pid", "asc"),
+        ]
+        # Projected before sorting: the sort fields must be kept
+        assert {"ownerGroup", *sort} <= set(filter_["fields"])
         skips = [
             json.loads(kwargs["filter"])["limits"]["skip"]
             for _, kwargs in mock_find_datasets.call_args_list
         ]
         assert skips == [0, 2, 4]
+
+    @patch(
+        "scicat.DatasetsApi.datasets_controller_find_all_v3",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages(
+            {"pid1": "group1", "pid2": "group2"},
+            {"pid3": "group1", "pid4": "group2"},
+            {"pid5": "group1"},
+        ),
+    )
+    def test_expired_pids_stops_at_the_cap(self, mock_find_datasets):
+        repository = scicat.ExpiredDatasetsRepository()
+        repository.page_limit = 2
+
+        assert repository.expired_pids_by_owner_group(
+            FixturesJobs.creation_time, 3
+        ) == {"group1": ["pid1", "pid3"], "group2": ["pid2"]}
+        assert mock_find_datasets.call_count == 2
+
+
+class TestMaxDatasetsFromEnv:
+
+    @pytest.mark.parametrize("value, expected", [("", 1000), ("50", 50)])
+    def test_valid(self, value, expected):
+        with patch.dict(os.environ, {"CAP": value}):
+            assert scicat.max_datasets_from_env("CAP") == expected
+
+    def test_default_when_unset(self):
+        with patch.dict(os.environ):
+            os.environ.pop("CAP", None)
+            assert scicat.max_datasets_from_env("CAP") == 1000
+
+    @pytest.mark.parametrize("value", ["0", "-1", "abc"])
+    def test_rejects_non_positive_integers(self, value):
+        with patch.dict(os.environ, {"CAP": value}):
+            with pytest.raises(ValueError):
+                scicat.max_datasets_from_env("CAP")
 
 
 class TestSubmitExpiredMarkedForDeletion:

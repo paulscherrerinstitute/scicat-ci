@@ -34,7 +34,7 @@ In detail:
      `deletionCode` `EXPIRED` and `retentionTime` `EXPIRED_RETENTION_TIME`,
      for the datasets whose `datasetlifecycle.archiveRetentionTime` has
      passed and that are linked to exactly one proposal (the others are
-     skipped).
+     skipped), at most `EXPIRED_MAX_DATASETS` per run, the oldest first.
 2. A RabbitMQ listener (Node-RED) picks up the job on creation, flags each
    dataset as `markedForDeletion`, then sets the job `finishedSuccessful`
    (or `finishedUnsuccessful` if some or all could not be flagged).
@@ -170,6 +170,13 @@ The same image runs two independent commands, each meant as its own cronjob:
   marked on a later run once linked to one, the ones with several are not
   supported yet.
 
+  A run marks at most `EXPIRED_MAX_DATASETS` datasets, the oldest
+  `datasetlifecycle.archiveRetentionTime` first, so a backlog is spread over
+  several runs instead of emailing every owner group on the same day. A group
+  split across runs gets a job, and its emails, per run. Datasets that can't
+  be marked take up the cap again on every run: if the same groups keep
+  failing, fix them or raise the cap.
+
 ## Notifications
 
 Every notification is a `notification` job, one per proposal and owner group
@@ -251,6 +258,9 @@ Variables to be supplied for docker run:
 - EXPIRED_RETENTION_TIME (`mark-expired` only): grace period of the datasets
   marked by `mark-expired`, e.g. `3M`, one of the values allowed by the job
   config
+- EXPIRED_MAX_DATASETS (`mark-expired` only, optional): maximum number of
+  datasets marked per run, a positive integer, 1000 by default (see
+  [Commands](#commands))
 
 ```bash
 IMAGE_NAME=<IMAGE_NAME>
