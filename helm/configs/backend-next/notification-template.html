@@ -21,6 +21,8 @@ Job parameters:
   along with this email, so the deletion can no longer be reverted
 - deletionCode: optional reason of the deletion, from the markedForDeletion job
 - reverted: whether the datasets are no longer marked for deletion
+- reason: why the deletion was reverted, as typed by its submitter, set for reverted
+  datasets only (missing for reverts submitted before it was required)
 - proposals: optional proposals the datasets are linked to, set for
   datasets scheduled for deletion and expired (not reverted). Each has
   proposalId, and title and piName if known. The PI is only named in the
@@ -109,6 +111,9 @@ can differ if a dataset's proposalIds changed in between
 
     <div>
       <p>The following dataset(s) of group <b>{{job.jobParams.ownerGroup}}</b>, stored in the PSI data archive, are no longer marked for deletion and will be kept.</p>
+      {{#if job.jobParams.reason }}
+      <p>Reason: <span style="white-space: pre-line">{{job.jobParams.reason}}</span></p>
+      {{/if}}
     </div>
   {{else if job.jobParams.expired }}
     <h2>Your datasets are being deleted</h2>

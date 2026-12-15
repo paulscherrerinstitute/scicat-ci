@@ -28,6 +28,9 @@ DELETION_CODE_EXPIRED = "EXPIRED"
 # Grace period, e.g. "3M", set by the client creating the job and restricted
 # by the job config
 PARAM_RETENTION_TIME = "retentionTime"
+# Why a revertMarkForDeletion job reverts the deletion, as typed in the
+# frontend dialog: an array of one string, required by the job config
+PARAM_REASON = "reason"
 
 # When this service last processed a job: every check-in of a
 # markedForDeletion job, the only notification of a revertMarkForDeletion one.
@@ -550,6 +553,12 @@ class RevertMarkForDeletionJob:
     def dataset_pids(self):
         return [dataset.pid for dataset in self._job.dataset_list]
 
+    @property
+    def reason(self):
+        """Returns the reason of the revert as one text, None if it has none (jobs created before it was required)."""
+        reason = (self._job.job_params or {}).get(PARAM_REASON)
+        return "\n".join(reason) if reason else None
+
     def notify(self, now):
         """Notifies the owner groups of the restored datasets, then records the notification on the job."""
         # Notify first: if it fails, the notification is not recorded and the
@@ -561,7 +570,11 @@ class RevertMarkForDeletionJob:
         _submit_notifications(
             self.id,
             self.dataset_pids,
-            {"revertMarkForDeletionJobId": self.id, "reverted": True},
+            {
+                "revertMarkForDeletionJobId": self.id,
+                "reverted": True,
+                **({PARAM_REASON: self.reason} if self.reason else {}),
+            },
             where=_NOT_MARKED,
         )
         patch = {
@@ -584,7 +597,8 @@ class RevertMarkForDeletionJobsRepository:
     page_limit = 100
     max_iterations = 1000
 
-    fields = ["id", "datasetList", "jobResultObject"]
+    # jobParams.<param> rather than jobParams, as for markedForDeletion jobs
+    fields = ["id", "datasetList", f"jobParams.{PARAM_REASON}", "jobResultObject"]
 
     def _unnotified_jobs_filter(self):
         # Only once Node-RED is done restoring, fully or partly: a pending

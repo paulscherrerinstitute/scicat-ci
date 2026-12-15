@@ -19,6 +19,7 @@ class FixturesJobs:
         dataset_pids=None,
         deletion_code="EXPIRED",
         retention_time="3M",
+        reason=None,
     ):
         pids = dataset_pids if dataset_pids is not None else FixturesJobs.dataset_pids
         return Mock(
@@ -33,6 +34,7 @@ class FixturesJobs:
                     if retention_time is not None
                     else {}
                 ),
+                **({"reason": reason} if reason is not None else {}),
             },
             job_result_object=(
                 job_result_object if job_result_object is not None else {}
