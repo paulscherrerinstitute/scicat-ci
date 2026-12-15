@@ -25,7 +25,8 @@ Job parameters:
   datasets only (missing for reverts submitted before it was required)
 - proposalId: proposal of the datasets
 - title, pi_firstname, pi_lastname: title and PI of the proposal, if known. The
-  PI is only named in the email, not a recipient
+  proposals sync sets the proposalId as title of proposals without one. The PI
+  is only named in the email, not a recipient
 
 Dataset columns: the "Facility / beamline" column is the dataset's
 creationLocation (at PSI e.g. /PSI/SLS/TOMCAT), as set at ingestion, so it
@@ -58,6 +59,20 @@ if a dataset's proposalIds changed in between
       border: 0px!important;
       overflow-wrap: anywhere;
       text-align: left;
+    }
+
+    .proposal-details {
+      margin: 1em 0 0;
+      table-layout: auto;
+      width: auto;
+    }
+
+    .proposal-details th, .proposal-details td {
+      vertical-align: top;
+    }
+
+    .proposal-details th {
+      white-space: nowrap;
     }
 
     body {
@@ -140,8 +155,24 @@ if a dataset's proposalIds changed in between
   {{/if}}
 
   {{#if job.jobParams.proposalId }}
-    <p><b>Proposal:</b> {{job.jobParams.proposalId}}{{#if job.jobParams.title}}, {{job.jobParams.title}}{{/if}}
-    {{#if job.jobParams.pi_lastname}}(principal investigator: {{job.jobParams.pi_firstname}} {{job.jobParams.pi_lastname}}){{/if}}</p>
+    <table class="proposal-details">
+      <tr>
+          <th>Proposal</th>
+          <td>{{job.jobParams.proposalId}}</td>
+      </tr>
+      {{#if job.jobParams.title}}
+      <tr>
+          <th>Title</th>
+          <td>{{job.jobParams.title}}</td>
+      </tr>
+      {{/if}}
+      {{#if job.jobParams.pi_lastname}}
+      <tr>
+          <th>Principal investigator</th>
+          <td>{{job.jobParams.pi_firstname}} {{job.jobParams.pi_lastname}}</td>
+      </tr>
+      {{/if}}
+    </table>
   {{/if}}
 
   {{!-- Only while the deletion can still be reverted --}}
@@ -167,6 +198,9 @@ if a dataset's proposalIds changed in between
     have a proposal and whose proposals are all yours.</p>
     <p>For any problem reverting the deletion, reply to this email.</p>
     {{/if}}{{/if}}{{/if}}
+  {{else}}
+    {{!-- Keeps the two tables apart: Outlook may ignore table margins --}}
+    <div style="line-height: 1em">&nbsp;</div>
   {{/unless}}
 
   {{#if datasets}}
