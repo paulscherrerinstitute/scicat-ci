@@ -713,7 +713,7 @@ class TestMarkedForDeletionJobsRepository:
                     "inq": ["finishedSuccessful", "finishedUnsuccessful"]
                 },
                 "jobResultObject.closedAt": None,
-                "datasetList": {"neq": []},
+                "datasetList": {"$nin": [None, []]},
                 "or": [
                     {"jobResultObject.verifiedAt": None},
                     {
@@ -927,7 +927,7 @@ class TestRevertMarkForDeletionJobsRepository:
                 "jobStatusMessage": {
                     "inq": ["finishedSuccessful", "finishedUnsuccessful"]
                 },
-                "datasetList": {"neq": []},
+                "datasetList": {"$nin": [None, []]},
                 "jobResultObject.lastVerifiedAt": None,
             },
             "fields": ["id", "datasetList", "jobParams.reason", "jobResultObject"],

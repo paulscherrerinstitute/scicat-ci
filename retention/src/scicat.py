@@ -468,7 +468,9 @@ class MarkedForDeletionJobsRepository:
                     "inq": [STATUS_FINISHED_SUCCESSFUL, STATUS_FINISHED_UNSUCCESSFUL]
                 },
                 f"jobResultObject.{RESULT_CLOSED_AT}": None,
-                "datasetList": {"neq": []},
+                # A non-empty list: $nin leaves out empty, null and missing
+                # lists (a missing field matches null).
+                "datasetList": {"$nin": [None, []]},
                 "or": [
                     {f"jobResultObject.{RESULT_VERIFIED_AT}": None},
                     {
@@ -570,7 +572,9 @@ class RevertMarkForDeletionJobsRepository:
                 "jobStatusMessage": {
                     "inq": [STATUS_FINISHED_SUCCESSFUL, STATUS_FINISHED_UNSUCCESSFUL]
                 },
-                "datasetList": {"neq": []},
+                # A non-empty list: $nin leaves out empty, null and missing
+                # lists (a missing field matches null).
+                "datasetList": {"$nin": [None, []]},
                 f"jobResultObject.{RESULT_LAST_VERIFIED_AT}": None,
             },
             "fields": self.fields,
