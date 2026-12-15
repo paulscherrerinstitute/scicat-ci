@@ -793,7 +793,7 @@ class TestMarkedForDeletionJobsRepository:
 class TestRevertMarkForDeletionJob:
 
     @staticmethod
-    def _notification(owner_group, pids):
+    def _notification(owner_group, pids, reason=None):
         return {
             "type": "notification",
             "datasetList": [{"pid": pid, "files": []} for pid in pids],
@@ -802,6 +802,7 @@ class TestRevertMarkForDeletionJob:
                 **PROPOSAL_PARAMS,
                 "revertMarkForDeletionJobId": FixturesJobs.job_id,
                 "reverted": True,
+                **({"reason": reason} if reason is not None else {}),
             },
         }
 
@@ -814,7 +815,7 @@ class TestRevertMarkForDeletionJob:
     )
     def test_notify(self, mock_find_datasets, mock_update, mock_create):
         job = scicat.RevertMarkForDeletionJob(
-            FixturesJobs.raw_job(job_result_object={})
+            FixturesJobs.raw_job(job_result_object={}, reason=["Still needed"])
         )
         now = FixturesJobs.creation_time
         job.notify(now)
@@ -826,8 +827,8 @@ class TestRevertMarkForDeletionJob:
             "datasetlifecycle.archiveStatusMessage": {"$ne": "markedForDeletion"},
         }
         assert mock_create.call_args_list == [
-            call(ANY, self._notification("group1", ["pid1"])),
-            call(ANY, self._notification("group2", ["pid2"])),
+            call(ANY, self._notification("group1", ["pid1"], "Still needed")),
+            call(ANY, self._notification("group2", ["pid2"], "Still needed")),
         ]
         mock_update.assert_called_once_with(
             ANY,
@@ -892,6 +893,20 @@ class TestRevertMarkForDeletionJob:
             job.notify(FixturesJobs.creation_time)
         mock_update.assert_not_called()
 
+    @pytest.mark.parametrize(
+        "reason, expected",
+        [
+            (["Still needed"], "Still needed"),
+            (["a", "b"], "a\nb"),
+            # Jobs created before the reason was required
+            (None, None),
+            ([], None),
+        ],
+    )
+    def test_reason(self, reason, expected):
+        job = scicat.RevertMarkForDeletionJob(FixturesJobs.raw_job(reason=reason))
+        assert job.reason == expected
+
 
 class TestRevertMarkForDeletionJobsRepository:
 
@@ -915,7 +930,7 @@ class TestRevertMarkForDeletionJobsRepository:
                 "datasetList": {"neq": []},
                 "jobResultObject.lastVerifiedAt": None,
             },
-            "fields": ["id", "datasetList", "jobResultObject"],
+            "fields": ["id", "datasetList", "jobParams.reason", "jobResultObject"],
             "limits": {"skip": 0, "limit": 100},
         }
 
