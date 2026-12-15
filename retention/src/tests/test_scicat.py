@@ -1057,7 +1057,7 @@ class TestExpiredDatasetsRepository:
             "datasetlifecycle.archiveRetentionTime": {"lte": now.isoformat()},
             "datasetlifecycle.archiveStatusMessage": {"nin": ["markedForDeletion"]},
             "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
-            "proposalIds.0": {"$exists": True},
+            "proposalIds.0": {"nin": [None, ""]},
             "type": {"inq": ["raw", "derived"]},
         }
         assert {"pid", "ownerGroup"} <= set(filter_["fields"])
@@ -1127,7 +1127,7 @@ class TestExpiredDatasetsRepository:
         }
         # Projected before sorting: the sort field must be kept
         assert "datasetlifecycle.archiveRetentionTime" in filter_["fields"]
-        assert filter_["where"]["proposalIds.0"] == {"$exists": True}
+        assert filter_["where"]["proposalIds.0"] == {"nin": [None, ""]}
         mock_log.info.assert_any_call(
             "Cap of 3 expired dataset(s) reached, any others are left for later runs"
         )
