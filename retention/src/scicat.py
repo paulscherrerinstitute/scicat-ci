@@ -726,6 +726,9 @@ class ExpiredDatasetsRepository:
                 },
                 "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
                 "proposalIds.0": {"$exists": True},
+                # The SDK's v3 output dataset model only accepts raw or
+                # derived: another type (e.g. base) fails the whole response.
+                "type": {"inq": ["raw", "derived"]},
             },
             "fields": _DATASET_V3_FIELDS,
         }
