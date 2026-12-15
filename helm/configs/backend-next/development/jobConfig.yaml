@@ -86,9 +86,19 @@
           # for retentionTime, no extension when missing.
           request:
             jobParams:
+              required: [reason]
               properties:
                 retentionExtension:
                   enum: [1Y]
+                # Why the deletion is reverted, as typed in the frontend
+                # dialog: an array of one string, the form in which the
+                # frontend JSON-escapes it. Each must not be blank.
+                reason:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                    pattern: "\\S"
           datasets: &markedDatasets
             isPublished:
               const: false
