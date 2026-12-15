@@ -962,6 +962,7 @@ class TestExpiredDatasetsRepository:
             "datasetlifecycle.archiveStatusMessage": {"nin": ["markedForDeletion"]},
             "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
             "proposalIds": {"$size": 1, "nin": [None, ""]},
+            "type": {"inq": ["raw", "derived"]},
         }
         sort = filter_["limits"]["sort"]
         assert list(sort.items()) == [
