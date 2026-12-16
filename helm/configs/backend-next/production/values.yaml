@@ -9,3 +9,12 @@ publicUrlPrefix: https://doi.psi.ch/detail/
 host: dacat.psi.ch
 
 migrateCommand: npm run migrate:db:up
+
+image:
+  # latest [psi_jobs_unlimit](https://github.com/SciCatProject/backend/commits/psi_jobs_unlimit/) branch
+  # Allow a fast rollback during the holiday season: without a database
+  # migration, going back only means changing the image tag back 
+  # to 61fba70f7170f8330199bfd9efccdb81a245596.
+  # IMPORTANT: set the tag explicitly with the value above, don't 
+  # rollback the PR
+  tag: c36491930f0959bceecf9fe6cd9b33d727327187
