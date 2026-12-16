@@ -29,6 +29,20 @@ def mock_find_proposals():
         yield mock
 
 
+def _ms(moment):
+    # Whole milliseconds, truncated as the service does
+    return (moment - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(
+        milliseconds=1
+    )
+
+
+def test_epoch_ms():
+    moment = datetime(2026, 1, 2, 3, 4, 5, 678000, tzinfo=timezone.utc)
+    assert scicat._epoch_ms(moment) == 1767323045678
+    # A sub-millisecond part is truncated, not rounded
+    assert scicat._epoch_ms(moment.replace(microsecond=999600)) == 1767323045999
+
+
 class TestSciCatAuth:
 
     scicat_auth = scicat.SciCatAuth("test_user", "test_password", "http://scicat")
@@ -196,7 +210,7 @@ class TestMarkedForDeletionJob:
             FixturesJobs.job_id,
             {
                 "jobResultObject": {
-                    "lastVerifiedAt": now.isoformat(),
+                    "lastVerifiedAt": _ms(now),
                     "verifiedAt": [now.isoformat()],
                 },
             },
@@ -214,7 +228,7 @@ class TestMarkedForDeletionJob:
         job = scicat.MarkedForDeletionJob(
             FixturesJobs.raw_job(
                 job_result_object={
-                    "lastVerifiedAt": previous,
+                    "lastVerifiedAt": _ms(FixturesJobs.creation_time),
                     "verifiedAt": [previous],
                 }
             )
@@ -241,7 +255,7 @@ class TestMarkedForDeletionJob:
             FixturesJobs.job_id,
             {
                 "jobResultObject": {
-                    "lastVerifiedAt": now.isoformat(),
+                    "lastVerifiedAt": _ms(now),
                     "verifiedAt": [previous, now.isoformat()],
                 },
             },
@@ -344,7 +358,7 @@ class TestMarkedForDeletionJob:
             FixturesJobs.job_id,
             {
                 "jobResultObject": {
-                    "lastVerifiedAt": now.isoformat(),
+                    "lastVerifiedAt": _ms(now),
                     "verifiedAt": [now.isoformat()],
                     "closedAt": now.isoformat(),
                     "closedReason": "expired",
@@ -664,7 +678,7 @@ class TestMarkedForDeletionJob:
             FixturesJobs.job_id,
             {
                 "jobResultObject": {
-                    "lastVerifiedAt": now.isoformat(),
+                    "lastVerifiedAt": _ms(now),
                     "verifiedAt": [now.isoformat()],
                     "closedAt": now.isoformat(),
                     "closedReason": "allReverted",
@@ -718,7 +732,7 @@ class TestMarkedForDeletionJobsRepository:
                     {"jobResultObject.verifiedAt": None},
                     {
                         "jobResultObject.lastVerifiedAt": {
-                            "lte": (now - relativedelta(months=1)).isoformat()
+                            "lte": _ms(now - relativedelta(months=1))
                         }
                     },
                 ],
@@ -833,7 +847,7 @@ class TestRevertMarkForDeletionJob:
         mock_update.assert_called_once_with(
             ANY,
             FixturesJobs.job_id,
-            {"jobResultObject": {"lastVerifiedAt": now.isoformat()}},
+            {"jobResultObject": {"lastVerifiedAt": _ms(now)}},
         )
 
     @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
@@ -872,7 +886,7 @@ class TestRevertMarkForDeletionJob:
         mock_update.assert_called_once_with(
             ANY,
             FixturesJobs.job_id,
-            {"jobResultObject": {"lastVerifiedAt": now.isoformat()}},
+            {"jobResultObject": {"lastVerifiedAt": _ms(now)}},
         )
 
     @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
