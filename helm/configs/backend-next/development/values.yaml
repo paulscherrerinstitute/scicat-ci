@@ -1,5 +1,11 @@
 envValue: development
 
+image:
+  # [psi_del_workflow](https://github.com/SciCatProject/backend/commits/psi_del_workflow/)
+  # branch: master plus the MS Graph recipients fix (SciCatProject/backend#3146)
+  # and the v3 job list fix (SciCatProject/backend#3147), until they are merged
+  tag: d852337edc61bd9a4ad61a860a7e2e56c4c57e6a
+
 doiPrefix: "10.83766"
 
 registerDoiUri: https://api.test.datacite.org/dois
