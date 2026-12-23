@@ -1,4 +1,4 @@
-FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
 
 RUN pip install --no-cache-dir "globus-cli>=3.44,<4" "requests>=2.31,<3"
 
