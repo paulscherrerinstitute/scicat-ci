@@ -63,7 +63,10 @@
   # Reverts a markedForDeletion: its datasets are no longer to be deleted.
   - jobType: revertMarkForDeletion
     create:
-      auth: '@retentionManager'
+      # Only the PI: the user's email must match the pi_email of every
+      # proposal linked to the datasets, and every dataset must be linked to
+      # a proposal. Admins skip this check and can always revert.
+      auth: '#datasetAccessAndProposalPI'
       actions:
         - actionType: log
         # Only datasets currently marked for deletion, and still retrievable
