@@ -179,8 +179,8 @@ of the datasets concerned. Node-RED updates the job with the group's
 - **Datasets scheduled for deletion**, with the expiry date and the deletion
   code: at every check-in of a `markedForDeletion` job before its grace
   period has elapsed, for the datasets it still handles (see
-  [Datasets of a job](#datasets-of-a-job)). If the PI is known, it tells the
-  group to contact them to keep the datasets.
+  [Datasets of a job](#datasets-of-a-job)). It tells the group how to keep
+  them: contact the PI, if known, or reply to the email.
 - **Retention period expired** (`jobParams.expired`): at the check-in at
   which its grace period has elapsed, for the datasets it still handles, the
   same ones as the `delete` job.
@@ -205,6 +205,22 @@ the ones marked before it did, or changed since:
 - with several proposals, only the first is named;
 - without a proposal, or with a null or empty one, they are left out of every
   notification and only logged, but still deleted at expiry unless reverted.
+
+The **scheduled for deletion** emails also link to the frontend's dataset
+list filtered by the owner group (if scicat-backend has
+`SCICAT_FRONTEND_URL`), and tell the PI to switch to the "Retrievable" view,
+select only the datasets listed in the email (its dataset table has a
+Proposal column with each dataset's `proposalIds`) and click "Revert
+deletion" (the URL can't set the view). The backend only lets a PI revert
+datasets that have a proposal and whose proposals are all theirs, and
+requires the PI to be a member of the owner group (the job's ownerGroup); for
+that or any other problem, the email says to reply to it. Anyone who can't
+reach the PI, or gets an email without one, is also told to reply to the
+email, which reaches the admins, who can always revert. The frontend drops
+the owner group from the link if the user disabled the "Group" filter in
+their filter settings; the list then shows all the datasets they can access.
+This is in the email template,
+`helm/configs/backend-next/notification-template.html`, not in this cronjob.
 
 Also:
 
