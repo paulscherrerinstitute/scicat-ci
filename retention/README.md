@@ -66,7 +66,8 @@ In detail:
    that Node-RED is done with (`finishedSuccessful` or
    `finishedUnsuccessful`), submits one `notification` job per proposal and
    owner group of its datasets actually restored, i.e. no longer marked (with
-   `jobParams.reverted`), then records `jobResultObject.lastVerifiedAt`, as
+   `jobParams.reverted`, and `jobParams.reason`: the revert's reason, its
+   lines joined), then records `jobResultObject.lastVerifiedAt`, as
    for a check-in, so it's notified only once. The two steps are
    independent: a failure in one does not prevent the other.
 
