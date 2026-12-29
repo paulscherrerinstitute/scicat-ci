@@ -122,6 +122,7 @@ class TestMarkExpiredOrchestrator:
                 "SCICAT_USERNAME": "test_user",
                 "SCICAT_PASSWORD": "test_password",
                 "EXPIRED_RETENTION_TIME": "3M",
+                "EXPIRED_MAX_DATASETS": "3",
             },
         )
         self.env_patch.start()
@@ -139,13 +140,14 @@ class TestMarkExpiredOrchestrator:
     )
     @patch("orchestrator.SciCatAuth.authenticate", autospec=True)
     def test_orchestrate_marks_every_group_and_continues_on_error(
-        self, mock_authenticate, _, mock_submit, mock_log
+        self, mock_authenticate, mock_expired, mock_submit, mock_log
     ):
         mock_submit.side_effect = [None, Exception("boom"), None]
 
         self.orchestrator.orchestrate()
 
         mock_authenticate.assert_called_once()
+        mock_expired.assert_called_once_with(ANY, ANY, 3)
         assert mock_submit.call_args_list == [
             call("group1", ["pid1"], "3M"),
             call("group2", ["pid2"], "3M"),

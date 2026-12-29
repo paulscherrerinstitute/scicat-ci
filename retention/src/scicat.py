@@ -2,6 +2,7 @@ import json
 import re
 from collections import defaultdict
 from datetime import timezone
+from itertools import chain, islice
 from os import environ
 
 from dateutil.relativedelta import relativedelta
@@ -68,6 +69,14 @@ def _parse_retention(retention_time):
     return int(match[1]), _RELATIVEDELTA_KWARG_BY_UNIT[match[2]]
 
 
+def max_datasets_from_env(name):
+    """Reads the cap on datasets marked per run from the env variable `name`, raising if not positive."""
+    max_datasets = int(environ.get(name) or DEFAULT_MAX_DATASETS)
+    if max_datasets < 1:
+        raise ValueError(f"{name} must be a positive integer, got {max_datasets}")
+    return max_datasets
+
+
 def retention_time_from_env(name):
     """Reads a grace period, e.g. "3M", from the env variable `name`, raising if malformed."""
     retention_time = environ[name]
@@ -79,6 +88,9 @@ _RETENTION_STEP_DELTA = relativedelta(months=1)
 
 DATASETS_PAGE_LIMIT = 100
 DATASETS_MAX_ITERATIONS = 1000
+
+# Default maximum number of expired datasets marked per run
+DEFAULT_MAX_DATASETS = 1000
 
 # Maximum number of datasets in a single markedForDeletion job
 MARK_MAX_DATASETS_PER_JOB = 1000
@@ -111,9 +123,13 @@ _NOT_MARKED = {
 }
 
 
-def _paginate(find_all, filter_, page_limit, max_iterations, description):
+def _paginate(find_all, filter_, page_limit, max_iterations, description, sort=None):
     """Yields pages from `find_all`, walking `limits.skip` until a page is empty."""
-    filter_ = {**filter_, "limits": {"skip": 0, "limit": page_limit}}
+    limits = {"skip": 0, "limit": page_limit}
+    if sort:
+        # A stable order, so that rows don't move between pages
+        limits["sort"] = sort
+    filter_ = {**filter_, "limits": limits}
     for _ in range(max_iterations):
         batch = find_all(filter=json.dumps(filter_))
         if not batch:
@@ -610,11 +626,13 @@ class ExpiredDatasetsRepository:
                 "datasetlifecycle.storageLocation": {"inq": ["PSI", "", None]},
                 "proposalIds": {"$size": 1, "nin": [None, ""]},
             },
-            "fields": _DATASET_V3_FIELDS,
+            # The v3 endpoint projects before sorting: without the sort field
+            # in the projection, the order is ignored.
+            "fields": [*_DATASET_V3_FIELDS, "datasetlifecycle.archiveRetentionTime"],
         }
 
-    def expired_pids_by_owner_group(self, now):
-        """Returns {ownerGroup: [pid, ...]} of the datasets expired at `now`."""
+    def expired_pids_by_owner_group(self, now, max_datasets):
+        """Returns {ownerGroup: [pid, ...]} of at most `max_datasets` datasets expired at `now`, the oldest archiveRetentionTime first."""
         log.info("Fetching datasets whose archive retention time has passed")
         batches = _paginate(
             DatasetsApi().datasets_controller_find_all_v3,
@@ -622,13 +640,17 @@ class ExpiredDatasetsRepository:
             self.page_limit,
             self.max_iterations,
             "expired datasets",
+            # pid breaks ties between datasets with the same retention time
+            sort={"datasetlifecycle.archiveRetentionTime": "asc", "pid": "asc"},
         )
         # Collect every page before any job is created: marking changes the
         # datasets' archiveStatusMessage, which would shift later pages.
+        datasets = list(islice(chain.from_iterable(batches), max_datasets))
+        if len(datasets) == max_datasets:
+            log.info(f"Cap of {max_datasets} reached, later runs mark any others")
         by_group = defaultdict(list)
-        for batch in batches:
-            for dataset in batch:
-                by_group[dataset.owner_group].append(dataset.pid)
+        for dataset in datasets:
+            by_group[dataset.owner_group].append(dataset.pid)
         return dict(by_group)
 
 
