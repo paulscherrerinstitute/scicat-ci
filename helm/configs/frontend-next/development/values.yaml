@@ -1,8 +1,9 @@
 host: discovery.development.psi.ch
 
 image:
-  # commit on branch psi_retrieve_fix with configurable batch actions
-  tag: 19a43d94cf707dfc55f536da0502eda8a3808771
+  # commit on branch psi_retrieve_fix with configurable batch actions (#2351)
+  # and the dataset status banner (#2501)
+  tag: 89f4f5bfe548041dac2c19ee81f1df51e2053788
 
 ingress:
   annotations: 
