@@ -1,5 +1,9 @@
 host: discovery.development.psi.ch
 
+image:
+  # commit on branch psi_retrieve_fix with configurable batch actions
+  tag: 19a43d94cf707dfc55f536da0502eda8a3808771
+
 ingress:
   annotations: 
     nginx.ingress.kubernetes.io/whitelist-source-range: "{{ .Values.secretsJson.OPENEM_WHITELISTED_CIDRS }}"
