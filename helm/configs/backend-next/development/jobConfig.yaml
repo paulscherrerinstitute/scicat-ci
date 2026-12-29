@@ -23,7 +23,10 @@
               enum: [3M]
           # Published datasets cannot be deleted, only retrievable ones
           # (archived and not deleted yet) can be marked, and not twice: a
-          # dataset already marked must be reverted first
+          # dataset already marked must be reverted first. Only datasets
+          # linked to exactly one proposal (several are not supported yet):
+          # the same check as the filter of the retention cronjob's
+          # mark-expired, as one dataset failing it rejects the whole job
           datasets:
             isPublished:
               const: false
@@ -32,6 +35,13 @@
             "datasetlifecycle.archiveStatusMessage":
               not:
                 const: markedForDeletion
+            proposalIds:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items:
+                type: string
+                minLength: 1
         # Only datasets on PSI storage
         - *psiStorage
         - *rabbitmq
