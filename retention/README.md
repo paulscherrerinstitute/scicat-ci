@@ -64,8 +64,8 @@ In detail:
    ended up marked, meaning no `delete` job was submitted.
 5. In the same run, every `revertMarkForDeletion` job not notified yet,
    that Node-RED is done with (`finishedSuccessful` or
-   `finishedUnsuccessful`), submits one `notification` job per owner group
-   of its datasets actually restored, i.e. no longer marked (with
+   `finishedUnsuccessful`), submits one `notification` job per proposal and
+   owner group of its datasets actually restored, i.e. no longer marked (with
    `jobParams.reverted`), then records `jobResultObject.lastVerifiedAt`, as
    for a check-in, so it's notified only once. The two steps are
    independent: a failure in one does not prevent the other.
@@ -172,14 +172,15 @@ The same image runs two independent commands, each meant as its own cronjob:
 
 ## Notifications
 
-Every notification is a `notification` job, one per owner group of the
-datasets concerned. Node-RED updates the job with the group's
+Every notification is a `notification` job, one per proposal and owner group
+of the datasets concerned. Node-RED updates the job with the group's
 `contactEmails`, and scicat-backend sends the email. They are sent:
 
 - **Datasets scheduled for deletion**, with the expiry date and the deletion
   code: at every check-in of a `markedForDeletion` job before its grace
   period has elapsed, for the datasets it still handles (see
-  [Datasets of a job](#datasets-of-a-job)).
+  [Datasets of a job](#datasets-of-a-job)). If the PI is known, it tells the
+  group to contact them to keep the datasets.
 - **Retention period expired** (`jobParams.expired`): at the check-in at
   which its grace period has elapsed, for the datasets it still handles, the
   same ones as the `delete` job.
@@ -187,6 +188,23 @@ datasets concerned. Node-RED updates the job with the group's
   `revertMarkForDeletion` job, at the first run after Node-RED is done with
   it, for the job's datasets actually restored (no longer marked). Its
   datasets that could not be restored are kept, but not reported here.
+
+Each names the proposal (`jobParams.proposalId`), with its `title` and the
+PI's name (`pi_firstname`, `pi_lastname`); the PI is not a recipient. The
+title and PI are left out, with a warning in the logs:
+
+- for a proposal that is not found, or that the `SCICAT_USERNAME` account
+  can't read: it must be able to read every proposal (e.g. be in the
+  backend's proposals admin groups);
+- for all the proposals of a job, if their lookup fails, e.g. because the SDK
+  can't parse one of them.
+
+The job config only lets datasets with exactly one proposal be marked. For
+the ones marked before it did, or changed since:
+
+- with several proposals, only the first is named;
+- without a proposal, or with a null or empty one, they are left out of every
+  notification and only logged, but still deleted at expiry unless reverted.
 
 Also:
 

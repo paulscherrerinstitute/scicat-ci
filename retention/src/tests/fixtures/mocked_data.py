@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
+from scicat_sdk_py import ProposalClass
+
 
 class FixturesJobs:
 
@@ -40,13 +42,31 @@ class FixturesJobs:
         )
 
     @staticmethod
-    def datasets(owner_group_by_pid):
+    def datasets(owner_group_by_pid, proposal_ids_by_pid=None):
+        """Datasets of the given owner groups and proposals, p1 by default."""
         return [
-            Mock(pid=pid, owner_group=owner_group)
+            Mock(
+                pid=pid,
+                owner_group=owner_group,
+                proposal_ids=(proposal_ids_by_pid or {}).get(pid, ["p1"]),
+            )
             for pid, owner_group in owner_group_by_pid.items()
         ]
 
     @staticmethod
-    def dataset_pages(*owner_group_by_pid_pages):
+    def dataset_pages(*owner_group_by_pid_pages, proposal_ids_by_pid=None):
         """Successive find_all responses: each given page, then an empty one."""
-        return [FixturesJobs.datasets(page) for page in owner_group_by_pid_pages] + [[]]
+        return [
+            FixturesJobs.datasets(page, proposal_ids_by_pid)
+            for page in owner_group_by_pid_pages
+        ] + [[]]
+
+    @staticmethod
+    def proposal(proposal_id, title="Beamtime", first="Ada", last="Lovelace"):
+        # Not validated: only the fields the notifications use
+        return ProposalClass.model_construct(
+            proposal_id=proposal_id,
+            title=title,
+            pi_firstname=first,
+            pi_lastname=last,
+        )

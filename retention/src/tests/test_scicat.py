@@ -9,6 +9,24 @@ import scicat
 
 from .fixtures.mocked_data import FixturesJobs
 
+PROPOSAL_PARAMS = {
+    "proposalId": "p1",
+    "title": "Beamtime",
+    "pi_firstname": "Ada",
+    "pi_lastname": "Lovelace",
+}
+
+
+@pytest.fixture(autouse=True)
+def mock_find_proposals():
+    """The proposals lookup: p1, the proposal of every dataset by default."""
+    with patch(
+        "scicat.ProposalsApi.proposals_controller_find_all_v3",
+        autospec=True,
+        return_value=[FixturesJobs.proposal("p1")],
+    ) as mock:
+        yield mock
+
 
 class TestSciCatAuth:
 
@@ -132,12 +150,13 @@ class TestMarkedForDeletionJob:
         assert job.expiry_date == FixturesJobs.creation_time + relativedelta(years=1)
 
     @staticmethod
-    def _notification(owner_group, pids, expired):
+    def _notification(owner_group, pids, expired, proposal=PROPOSAL_PARAMS):
         return {
             "type": "notification",
             "datasetList": [{"pid": pid, "files": []} for pid in pids],
             "jobParams": {
                 "ownerGroup": owner_group,
+                **proposal,
                 "markedForDeletionJobId": FixturesJobs.job_id,
                 "expiryDate": (
                     FixturesJobs.creation_time + relativedelta(months=3)
@@ -196,9 +215,10 @@ class TestMarkedForDeletionJob:
         assert json.loads(kwargs["filter"]) == {
             "where": {
                 "pid": {"$in": ["pid1", "pid2"]},
+                "proposalIds": {"$nin": [None, ""], "$ne": []},
                 "datasetlifecycle.archiveStatusMessage": "markedForDeletion",
             },
-            "fields": ["pid", "ownerGroup"],
+            "fields": ["pid", "ownerGroup", "proposalIds"],
             "limits": {"skip": 0, "limit": 100},
         }
         assert mock_create.call_args_list == [
@@ -216,6 +236,63 @@ class TestMarkedForDeletionJob:
             },
         )
 
+    @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
+    @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
+    @patch(
+        "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages(
+            {"pid1": "group1", "pid2": "group1", "pid3": "group1", "pid4": "group2"},
+            proposal_ids_by_pid={"pid2": ["p2", "p9"], "pid4": ["p3"]},
+        ),
+    )
+    def test_advance_notifies_per_proposal_and_group(
+        self, _, mock_update, mock_create, mock_find_proposals
+    ):
+        # p2 has no PI, p3 is not found. Only pid2's first proposal is used.
+        mock_find_proposals.return_value = [
+            FixturesJobs.proposal("p1"),
+            FixturesJobs.proposal("p2", title="Test", first=None, last=None),
+        ]
+        job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
+        job.advance(FixturesJobs.creation_time)
+        mock_find_proposals.assert_called_once()
+        _, kwargs = mock_find_proposals.call_args
+        assert json.loads(kwargs["filters"]) == {
+            "where": {"proposalId": {"$in": ["p1", "p2", "p3"]}},
+            "limits": {"skip": 0, "limit": 3},
+        }
+        assert mock_create.call_args_list == [
+            call(ANY, self._notification(group, pids, expired=False, proposal=proposal))
+            for group, pids, proposal in [
+                ["group1", ["pid1", "pid3"], PROPOSAL_PARAMS],
+                ["group1", ["pid2"], {"proposalId": "p2", "title": "Test"}],
+                ["group2", ["pid4"], {"proposalId": "p3"}],
+            ]
+        ]
+        mock_update.assert_called_once()
+
+    @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
+    @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
+    @patch(
+        "scicat.DatasetsV4Api.datasets_v4_controller_find_all_v4",
+        autospec=True,
+        side_effect=FixturesJobs.dataset_pages({"pid1": "group1"}),
+    )
+    def test_advance_notifies_if_proposals_lookup_fails(
+        self, _, mock_update, mock_create, mock_find_proposals
+    ):
+        mock_find_proposals.side_effect = Exception("boom")
+        job = scicat.MarkedForDeletionJob(FixturesJobs.raw_job())
+        job.advance(FixturesJobs.creation_time)
+        mock_create.assert_called_once_with(
+            ANY,
+            self._notification(
+                "group1", ["pid1"], expired=False, proposal={"proposalId": "p1"}
+            ),
+        )
+        mock_update.assert_called_once()
+
     @staticmethod
     def _delete(pids):
         return {
@@ -224,7 +301,7 @@ class TestMarkedForDeletionJob:
             "jobParams": {"deletionCode": "EXPIRED"},
         }
 
-    # At expiry the datasets query runs twice: first for the owner groups to
+    # At expiry the datasets query runs twice: first for the groups to
     # notify, then for the datasets still marked for deletion.
     @patch("scicat.JobsApi.jobs_controller_create_v3", autospec=True)
     @patch("scicat.JobsApi.jobs_controller_update_v3", autospec=True)
@@ -711,6 +788,7 @@ class TestRevertMarkForDeletionJob:
             "datasetList": [{"pid": pid, "files": []} for pid in pids],
             "jobParams": {
                 "ownerGroup": owner_group,
+                **PROPOSAL_PARAMS,
                 "revertMarkForDeletionJobId": FixturesJobs.job_id,
                 "reverted": True,
             },
@@ -733,6 +811,7 @@ class TestRevertMarkForDeletionJob:
         _, kwargs = mock_find_datasets.call_args_list[0]
         assert json.loads(kwargs["filter"])["where"] == {
             "pid": {"$in": ["pid1", "pid2"]},
+            "proposalIds": {"$nin": [None, ""], "$ne": []},
             "datasetlifecycle.archiveStatusMessage": {"$ne": "markedForDeletion"},
         }
         assert mock_create.call_args_list == [

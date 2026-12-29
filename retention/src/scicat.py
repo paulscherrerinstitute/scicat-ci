@@ -5,7 +5,14 @@ from os import environ
 
 from dateutil.relativedelta import relativedelta
 from dotenv import load_dotenv
-from scicat_sdk_py import AuthApi, Configuration, DatasetsApi, DatasetsV4Api, JobsApi
+from scicat_sdk_py import (
+    AuthApi,
+    Configuration,
+    DatasetsApi,
+    DatasetsV4Api,
+    JobsApi,
+    ProposalsApi,
+)
 
 from utils import log
 
@@ -91,6 +98,9 @@ _DATASET_V3_FIELDS = [
     "updatedAt",
 ]
 
+# Proposal fields passed to the notification emails, if set
+PROPOSAL_FIELDS = {"title", "pi_firstname", "pi_lastname"}
+
 
 _STILL_MARKED = {
     "datasetlifecycle.archiveStatusMessage": ARCHIVE_STATUS_MARKED_FOR_DELETION
@@ -112,48 +122,88 @@ def _paginate(find_all, filter_, page_limit, max_iterations, description):
     raise RuntimeError(f"Exceeded maximum pages while fetching {description}")
 
 
-def _pids_by_owner_group(pids, where=None):
-    """Returns {ownerGroup: [pid, ...]} for the given dataset pids matching `where`."""
+def _pids_by_proposal_and_group(pids, where):
+    """Returns {(proposalId, ownerGroup): [pid, ...]} for the given dataset pids matching `where`."""
     batches = _paginate(
         DatasetsV4Api().datasets_v4_controller_find_all_v4,
         {
-            "where": {"pid": {"$in": pids}, **(where or {})},
-            "fields": ["pid", "ownerGroup"],
+            "where": {
+                "pid": {"$in": pids},
+                # Datasets can only be marked with exactly one proposal, but
+                # one marked before that rule, or changed since, may have none
+                # (nothing to group by) or a null one (rejected by the SDK
+                # model): leave it out.
+                "proposalIds": {"$nin": [None, ""], "$ne": []},
+                **where,
+            },
+            "fields": ["pid", "ownerGroup", "proposalIds"],
         },
         DATASETS_PAGE_LIMIT,
         DATASETS_MAX_ITERATIONS,
         "datasets",
     )
-    by_group = defaultdict(list)
+    grouped = defaultdict(list)
     for batch in batches:
         for dataset in batch:
-            by_group[dataset.owner_group].append(dataset.pid)
-    missing = set(pids) - {pid for group in by_group.values() for pid in group}
+            grouped[dataset.proposal_ids[0], dataset.owner_group].append(dataset.pid)
+    missing = set(pids) - {pid for group in grouped.values() for pid in group}
     if missing:
         log.warning(
-            f"Datasets not found or not matching, not notified: {sorted(missing)}"
+            f"Datasets not found, not matching or without proposal, not notified: {sorted(missing)}"
         )
-    return dict(by_group)
+    return dict(grouped)
 
 
-def _submit_notifications(job_id, pids, job_params, where=None):
-    """Submits one notification job per owner group of the given datasets matching `where`, returning how many."""
-    pids_by_group = _pids_by_owner_group(pids, where)
-    for owner_group, group_pids in pids_by_group.items():
+def _proposals_by_id(proposal_ids):
+    """Returns {proposalId: {title, pi_firstname, pi_lastname}} of the given proposals, without those not found or not readable, empty if the lookup fails."""
+    if not proposal_ids:
+        return {}
+    try:
+        proposals = ProposalsApi().proposals_controller_find_all_v3(
+            filters=json.dumps(
+                {
+                    "where": {"proposalId": {"$in": proposal_ids}},
+                    "limits": {"skip": 0, "limit": len(proposal_ids)},
+                }
+            )
+        )
+    except Exception as e:
+        # The title and PI are not worth blocking the notifications
+        log.warning(f"Proposals lookup failed, notifying without title and PI: {e}")
+        return {}
+    by_id = {
+        proposal.proposal_id: proposal.model_dump(
+            include=PROPOSAL_FIELDS, exclude_none=True
+        )
+        for proposal in proposals
+    }
+    missing = [p for p in proposal_ids if p not in by_id]
+    if missing:
+        log.warning(f"Proposals not found, notifying without title and PI: {missing}")
+    return by_id
+
+
+def _submit_notifications(job_id, pids, job_params, where):
+    """Submits one notification job per proposal and owner group of the given datasets matching `where`, returning how many."""
+    grouped = _pids_by_proposal_and_group(pids, where)
+    proposals = _proposals_by_id(sorted({proposal_id for proposal_id, _ in grouped}))
+    for (proposal_id, owner_group), group_pids in grouped.items():
         JobsApi().jobs_controller_create_v3(
             {
                 "type": JOB_TYPE_NOTIFICATION,
                 "datasetList": [{"pid": pid, "files": []} for pid in group_pids],
                 "jobParams": {
                     "ownerGroup": owner_group,
+                    "proposalId": proposal_id,
+                    **proposals.get(proposal_id, {}),
                     **job_params,
                 },
             }
         )
         log.info(
-            f"Job {job_id} notified {owner_group} about {len(group_pids)} dataset(s)"
+            f"Job {job_id} notified {owner_group} about {len(group_pids)} dataset(s) of proposal {proposal_id}"
         )
-    return len(pids_by_group)
+    return len(grouped)
 
 
 class SciCatAuth:
@@ -210,7 +260,8 @@ class MarkedForDeletionJob:
     Wraps a "markedForDeletion" SciCat job and tracks its retention grace period.
 
     Every check-in notifies the datasets' owner groups through one
-    "notification" job per group, then records the check-in on this job.
+    "notification" job per proposal and group, then records the check-in on
+    this job.
 
     A dataset listed in a revertMarkForDeletion job created after this job
     is dropped from it for good, even if it is marked again later: the new
@@ -270,7 +321,7 @@ class MarkedForDeletionJob:
         return [pid for pid in self.dataset_pids if pid not in reverted]
 
     def _notify(self, pids, expired):
-        """Submits one notification job per owner group of `pids` still marked for deletion, returning how many."""
+        """Submits one notification job per proposal and owner group of `pids` still marked for deletion, returning how many."""
         # Restored datasets (reverted) are no longer to be deleted: their
         # owners are not notified anymore, nor at all if none is left.
         return _submit_notifications(
