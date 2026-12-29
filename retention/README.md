@@ -181,7 +181,7 @@ of the datasets concerned. Node-RED updates the job with the group's
   period has elapsed, for the datasets it still handles (see
   [Datasets of a job](#datasets-of-a-job)). It tells the group how to keep
   them: contact the PI, if known, or reply to the email.
-- **Retention period expired** (`jobParams.expired`): at the check-in at
+- **Datasets being deleted** (`jobParams.expired`): at the check-in at
   which its grace period has elapsed, for the datasets it still handles, the
   same ones as the `delete` job.
 - **Deletion cancelled** (`jobParams.reverted`): once per
