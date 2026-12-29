@@ -619,8 +619,12 @@ class TestMarkedForDeletionJob:
                 "creationTime": {"gt": FixturesJobs.creation_time.isoformat()},
                 "jobParams.datasetList.pid": {"inq": ["pid1", "pid2"]},
             },
-            "fields": ["datasetList"],
-            "limits": {"skip": 0, "limit": 100},
+            "limits": {
+                "skip": 0,
+                "limit": 100,
+                # Database names, id breaking ties
+                "sort": {"createdAt": "asc", "id": "asc"},
+            },
         }
         _, kwargs = mock_find_datasets.call_args_list[0]
         assert json.loads(kwargs["filter"])["where"]["pid"] == {"$in": ["pid1"]}
@@ -737,15 +741,12 @@ class TestMarkedForDeletionJobsRepository:
                     },
                 ],
             },
-            "fields": [
-                "id",
-                "datasetList",
-                "jobParams.deletionCode",
-                "jobParams.retentionTime",
-                "jobResultObject",
-                "creationTime",
-            ],
-            "limits": {"skip": 0, "limit": 100},
+            "limits": {
+                "skip": 0,
+                "limit": 100,
+                # Database names, id breaking ties
+                "sort": {"createdAt": "asc", "id": "asc"},
+            },
         }
 
     @patch("scicat.JobsApi.jobs_controller_find_all_v3", autospec=True)
@@ -771,7 +772,10 @@ class TestMarkedForDeletionJobsRepository:
         assert skips == [0, 2, 4]
 
     @patch("scicat.JobsApi.jobs_controller_find_all_v3", autospec=True)
-    def test_due_jobs_fetches_pages_lazily(self, mock_find_all):
+    def test_due_jobs_reads_all_pages_first(self, mock_find_all):
+        # A check-in takes the job out of the filter: reading the next page
+        # after it would skip jobs, so every page is read before the first
+        # job is handed out
         page1 = [
             FixturesJobs.raw_job(job_id="job1"),
             FixturesJobs.raw_job(job_id="job2"),
@@ -785,11 +789,28 @@ class TestMarkedForDeletionJobsRepository:
         jobs = repository.due_jobs(now)
 
         assert next(jobs).id == "job1"
-        assert mock_find_all.call_count == 1
-        assert next(jobs).id == "job2"
-        assert mock_find_all.call_count == 1
-        assert next(jobs).id == "job3"
-        assert mock_find_all.call_count == 2
+        assert mock_find_all.call_count == 3
+
+    @patch("scicat.JobsApi.jobs_controller_find_all_v3", autospec=True)
+    def test_due_jobs_keeps_each_job_once(self, mock_find_all):
+        # A job that joins the filter while the pages are read shifts the
+        # later pages, so a job can come back twice
+        page1 = [
+            FixturesJobs.raw_job(job_id="job1"),
+            FixturesJobs.raw_job(job_id="job2"),
+        ]
+        page2 = [
+            FixturesJobs.raw_job(job_id="job2"),
+            FixturesJobs.raw_job(job_id="job3"),
+        ]
+        mock_find_all.side_effect = [page1, page2, []]
+        now = FixturesJobs.creation_time + relativedelta(months=2)
+
+        repository = scicat.MarkedForDeletionJobsRepository()
+        repository.page_limit = 2
+        jobs = repository.due_jobs(now)
+
+        assert [job.id for job in jobs] == ["job1", "job2", "job3"]
 
     @patch("scicat.JobsApi.jobs_controller_find_all_v3", autospec=True)
     def test_due_jobs_raises_after_max_iterations(self, mock_find_all):
@@ -944,9 +965,35 @@ class TestRevertMarkForDeletionJobsRepository:
                 "datasetList": {"$nin": [None, []]},
                 "jobResultObject.lastVerifiedAt": None,
             },
-            "fields": ["id", "datasetList", "jobParams.reason", "jobResultObject"],
-            "limits": {"skip": 0, "limit": 100},
+            "limits": {
+                "skip": 0,
+                "limit": 100,
+                # Database names, id breaking ties
+                "sort": {"createdAt": "asc", "id": "asc"},
+            },
         }
+
+    @patch("scicat.JobsApi.jobs_controller_find_all_v3", autospec=True)
+    def test_unnotified_jobs_reads_all_pages_first(self, mock_find_all):
+        # Notifying takes the job out of the filter: every page is read
+        # before the first job is handed out, each job once
+        page1 = [
+            FixturesJobs.raw_job(job_id="job1"),
+            FixturesJobs.raw_job(job_id="job2"),
+        ]
+        page2 = [
+            FixturesJobs.raw_job(job_id="job2"),
+            FixturesJobs.raw_job(job_id="job3"),
+        ]
+        mock_find_all.side_effect = [page1, page2, []]
+
+        repository = scicat.RevertMarkForDeletionJobsRepository()
+        repository.page_limit = 2
+        jobs = repository.unnotified_jobs()
+
+        assert next(jobs).id == "job1"
+        assert mock_find_all.call_count == 3
+        assert [job.id for job in jobs] == ["job2", "job3"]
 
 
 class TestExpiredDatasetsRepository:

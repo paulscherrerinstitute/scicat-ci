@@ -89,6 +89,13 @@ def retention_time_from_env(name):
 
 _RETENTION_STEP_DELTA = relativedelta(months=1)
 
+# Job lists ask for whole jobs, without `fields`: with them, the v3 list
+# drops the mandatory fields not asked for (e.g. type), which the SDK's v3
+# job model requires. They are sorted by database names (v3 doesn't map sort keys),
+# id breaking ties on createdAt, so that jobs created at the same time keep
+# their order between pages.
+_JOBS_SORT = {"createdAt": "asc", "id": "asc"}
+
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -455,17 +462,6 @@ class MarkedForDeletionJobsRepository:
     page_limit = 100
     max_iterations = 1000
 
-    # jobParams.<param> rather than jobParams: datasetList maps to
-    # jobParams.datasetList and projecting a path with its parent fails.
-    fields = [
-        "id",
-        "datasetList",
-        f"jobParams.{PARAM_DELETION_CODE}",
-        f"jobParams.{PARAM_RETENTION_TIME}",
-        "jobResultObject",
-        "creationTime",
-    ]
-
     def _due_jobs_filter(self, now):
         # Only jobs Node-RED finished, i.e. it is done flagging their
         # datasets: which ones are actually flagged is checked at every
@@ -492,7 +488,6 @@ class MarkedForDeletionJobsRepository:
                     },
                 ],
             },
-            "fields": self.fields,
         }
 
     def due_jobs(self, now):
@@ -504,10 +499,13 @@ class MarkedForDeletionJobsRepository:
             self.page_limit,
             self.max_iterations,
             "due markedForDeletion jobs",
+            sort=_JOBS_SORT,
         )
-        for batch in batches:
-            for job in batch:
-                yield MarkedForDeletionJob(job)
+        # Collect every page before any job is processed: a check-in records
+        # lastVerifiedAt, which takes the job out of the filter and would
+        # shift later pages.
+        for job in _unique_jobs(batches):
+            yield MarkedForDeletionJob(job)
 
 
 class RevertMarkForDeletionJob:
@@ -571,9 +569,6 @@ class RevertMarkForDeletionJobsRepository:
     page_limit = 100
     max_iterations = 1000
 
-    # jobParams.<param> rather than jobParams, as for markedForDeletion jobs
-    fields = ["id", "datasetList", f"jobParams.{PARAM_REASON}", "jobResultObject"]
-
     def _unnotified_jobs_filter(self):
         # Only once Node-RED is done restoring, fully or partly: a pending
         # revert is notified on a later run. Not processed yet: a null match
@@ -589,7 +584,6 @@ class RevertMarkForDeletionJobsRepository:
                 "datasetList": {"$nin": [None, []]},
                 f"jobResultObject.{RESULT_LAST_VERIFIED_AT}": None,
             },
-            "fields": self.fields,
         }
 
     def jobs_listing_since(self, pids, since):
@@ -604,15 +598,14 @@ class RevertMarkForDeletionJobsRepository:
                     "creationTime": {"gt": since.isoformat()},
                     "jobParams.datasetList.pid": {"inq": pids},
                 },
-                "fields": ["datasetList"],
             },
             self.page_limit,
             self.max_iterations,
             "revertMarkForDeletion jobs",
+            sort=_JOBS_SORT,
         )
-        for batch in batches:
-            for job in batch:
-                yield RevertMarkForDeletionJob(job)
+        for job in _unique_jobs(batches):
+            yield RevertMarkForDeletionJob(job)
 
     def unnotified_jobs(self):
         """Yields revertMarkForDeletion jobs not notified yet, as RevertMarkForDeletionJob."""
@@ -623,10 +616,20 @@ class RevertMarkForDeletionJobsRepository:
             self.page_limit,
             self.max_iterations,
             "revertMarkForDeletion jobs not notified yet",
+            sort=_JOBS_SORT,
         )
-        for batch in batches:
-            for job in batch:
-                yield RevertMarkForDeletionJob(job)
+        # Collect every page before any job is notified: notifying records
+        # lastVerifiedAt, which takes the job out of the filter and would
+        # shift later pages.
+        for job in _unique_jobs(batches):
+            yield RevertMarkForDeletionJob(job)
+
+
+def _unique_jobs(batches):
+    """Returns the jobs of all `batches`, each once, in order."""
+    # A job that joins the filter while the pages are read (e.g. Node-RED
+    # finishes it) shifts the later pages: one job can then come back twice.
+    return list({job.id: job for batch in batches for job in batch}.values())
 
 
 class ExpiredDatasetsRepository:
