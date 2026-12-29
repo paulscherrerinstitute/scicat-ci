@@ -200,7 +200,8 @@ of the datasets concerned. Node-RED updates the job with the group's
 
 Each names the proposal (`jobParams.proposalId`), with its `title` and the
 PI's name (`pi_firstname`, `pi_lastname`); the PI is not a recipient. The
-title and PI are left out, with a warning in the logs:
+title equals the proposal ID for proposals without one, as set by the proposals
+sync. The title and PI are left out, with a warning in the logs:
 
 - for a proposal that is not found, or that the `SCICAT_USERNAME` account
   can't read: it must be able to read every proposal (e.g. be in the
