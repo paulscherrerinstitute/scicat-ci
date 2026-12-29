@@ -47,7 +47,8 @@ In detail:
    datasets are actually flagged is checked anyway; a job this service never
    checked in is due right away. The grace period is counted from the job's
    creation. The check-ins are recorded in `jobResultObject` (`verifiedAt`,
-   `lastVerifiedAt`). Every check-in notifies the owner groups of the
+   and `lastVerifiedAt` in milliseconds since the epoch, so that the job
+   list can compare it: the v3 list turns ISO strings into dates). Every check-in notifies the owner groups of the
    datasets the job still handles (see
    [Datasets of a job](#datasets-of-a-job) and
    [Notifications](#notifications)).

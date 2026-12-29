@@ -1,7 +1,7 @@
 import json
 import re
 from collections import defaultdict
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 from itertools import chain, islice
 from os import environ
 
@@ -88,6 +88,18 @@ def retention_time_from_env(name):
 
 
 _RETENTION_STEP_DELTA = relativedelta(months=1)
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _epoch_ms(moment):
+    """Returns `moment` as milliseconds since the epoch."""
+    # lastVerifiedAt is stored as a number, not an ISO string: the v3 job
+    # list turns ISO strings in a filter into dates, which never match a
+    # stored string.
+    return (moment - _EPOCH) // timedelta(milliseconds=1)
+
 
 DATASETS_PAGE_LIMIT = 100
 DATASETS_MAX_ITERATIONS = 1000
@@ -415,7 +427,7 @@ class MarkedForDeletionJob:
         patch = {
             "jobResultObject": {
                 **job_result_object,
-                RESULT_LAST_VERIFIED_AT: now_iso,
+                RESULT_LAST_VERIFIED_AT: _epoch_ms(now),
                 RESULT_VERIFIED_AT: [
                     *job_result_object.get(RESULT_VERIFIED_AT, []),
                     now_iso,
@@ -475,7 +487,7 @@ class MarkedForDeletionJobsRepository:
                     {f"jobResultObject.{RESULT_VERIFIED_AT}": None},
                     {
                         f"jobResultObject.{RESULT_LAST_VERIFIED_AT}": {
-                            "lte": (now - _RETENTION_STEP_DELTA).isoformat()
+                            "lte": _epoch_ms(now - _RETENTION_STEP_DELTA)
                         }
                     },
                 ],
@@ -542,7 +554,7 @@ class RevertMarkForDeletionJob:
         patch = {
             "jobResultObject": {
                 **(self._job.job_result_object or {}),
-                RESULT_LAST_VERIFIED_AT: now.isoformat(),
+                RESULT_LAST_VERIFIED_AT: _epoch_ms(now),
             }
         }
         JobsApi().jobs_controller_update_v3(self.id, patch)
