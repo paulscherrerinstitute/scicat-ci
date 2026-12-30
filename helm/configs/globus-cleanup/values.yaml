@@ -1,0 +1,55 @@
+image:
+  repository: ghcr.io/paulscherrerinstitute/scicat-ci/globus-cleanup
+  tag: 9e8e48b6b0746fe686efb8823fa6864e68eb2591
+  pullPolicy: Always
+
+env:
+  - name: SCICAT_BACKEND
+    value: "{{ .Values.scicatBackend }}"
+  - name: GLOBUS_COLLECTION
+    value: "{{ .Values.globusCollection }}"
+  - name: PYTHONUNBUFFERED
+    value: "1"
+  - name: HOME
+    value: "/home/app"
+
+volumes:
+  - name: secrets-volume
+    secret:
+      secretName: "{{ .Release.Name }}-s"
+  # HOME must be writable: the Globus CLI caches tokens in ~/.globus/cli/
+  - name: home
+    emptyDir: {}
+
+secrets:
+  "{{ .Release.Name }}-s":
+    type: Opaque
+    data:
+      .env: "{{ .Values.secretsJson.GLOBUS_PROXY_ENV }}"
+
+volumeMounts:
+  - name: home
+    mountPath: /home/app
+  - name: secrets-volume
+    mountPath: /app/.env
+    subPath: .env
+
+cronjob:
+  schedule: "17 * * * *"          # hourly at :17
+  suspend: true
+  restartPolicy: Never
+  concurrencyPolicy: Forbid
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+run:
+  args:
+    - --clean
+    - --ignore-missing
+    - --max-datasets=20        # Max number to clean
+    - --log-file=-             # Log to stdout, so log lines stay in order with the table
+    #- --notify=failed,inactive
